@@ -104,8 +104,9 @@ posição confirmada; a bússola **N** indica onde está o norte.
 **Centralizar rota** enquadra seu trecho
 no piso selecionado. Durante a simulação, o mapa acompanha o marcador até o
 usuário arrastar ou ampliar a planta. O app não mede deslocamento real.
-A seta de navegação (chevron com halo) fica encaixada na aresta atual do grafo
-e **aponta sempre para cima na tela**. Ao usar **Estou fora da rota**, o sistema
+A seta de navegação (preenchida, dentro do ponto de posição) acompanha o trecho
+atual da rota, ficando vertical ou horizontal conforme
+o corredor. A planta não gira nas curvas. Ao usar **Estou fora da rota**, o sistema
 preserva a posição simulada, encontra uma ligação válida no grafo e recalcula o
 caminho até o mesmo destino.
 
@@ -116,6 +117,8 @@ rotação contínua. A orientação é decidida pelo percurso à frente no piso 
 `useMapOrientation`): se o caminho seguinte desce na planta, ela vira 180° para
 que o deslocamento seja sempre de baixo para cima. Há histerese: curvas laterais
 nunca giram o mapa — só uma inversão clara do sentido vertical troca 0° ↔ 180°.
+A seta de posição acompanha o trecho imediato (`markerHeading`), por isso fica
+vertical nos corredores retos e horizontal nas curvas, sem girar a planta.
 Curvas são comunicadas pela linha da rota, pelo ícone de manobra e pela próxima
 instrução. A bússola **N** mostra se o norte está para cima ou para baixo. No 3D,
 o azimute da câmera fica travado nessa mesma orientação (o arrasto com o botão

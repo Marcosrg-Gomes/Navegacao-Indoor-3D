@@ -9,8 +9,8 @@ const { sceneHeadingDirection, sceneTransform, sceneYawForDirection } =
 const { followPosition, framePoints, INITIAL_VIEW } =
   loadVisitorModule<typeof import("../../visitor/components/mapViewport")>("../../visitor/components/mapViewport");
 const {
-  bearingBetween, isAllowedOrientation, lookaheadPoint, markerPlanRotation, markerScreenRotation, normalizeDegrees,
-  orientationForVector, resolveMapOrientation, snapOrientation, turnDirection, upcomingFloorPath,
+  bearingBetween, isAllowedOrientation, lookaheadPoint, markerHeading, normalizeDegrees,
+  orientationForVector, resolveMapOrientation, snapOrientation, turnDirection, upcomingFloorPath, upcomingRouteHeading,
 } = orientation;
 
 const FLOOR = 1;
@@ -91,17 +91,23 @@ test("histerese: curvas laterais mantêm a orientação; só inversão clara tro
   expect(orientationForVector(.3, -1, 180)).toBe(0);      // claramente para cima: volta
 });
 
-test("seta: desenho gira com a planta e na tela aponta sempre para cima", () => {
-  for (const value of [0, 180] as const) {
-    expect(markerScreenRotation(value)).toBe(0);
-    expect(normalizeDegrees(markerPlanRotation(value) + value)).toBe(0);
-  }
-  // Ponta da seta (0, -13) depois de girar desenho + planta: y negativo = para cima na tela.
-  for (const value of [0, 180] as const) {
-    const angle = (markerPlanRotation(value) + value) * Math.PI / 180;
-    const tipY = 0 * Math.sin(angle) + -13 * Math.cos(angle);
-    expect(tipY).toBeLessThan(0);
-  }
+test("seta segue o trecho atual (vertical ou horizontal) sem girar o mapa", () => {
+  const route = [node(1, .5, .9), node(2, .5, .5), node(3, .9, .5)];
+  // Trecho atual sobe: seta vertical para cima.
+  expect(upcomingRouteHeading(route, FLOOR, null)).toBeCloseTo(0);
+  expect(markerHeading(route, FLOOR, null)).toBeCloseTo(0);
+  // Na esquina o trecho seguinte é horizontal: seta à direita, mapa continua em 0°.
+  const atTurn = { floorId: FLOOR, x: .5, y: .5, fromNodeId: 2, toNodeId: 3, source: "simulation" };
+  expect(upcomingRouteHeading(route, FLOOR, atTurn)).toBeCloseTo(90);
+  expect(markerHeading(route, FLOOR, atTurn)).toBeCloseTo(90);
+  expect(resolveMapOrientation(route, FLOOR, atTurn, 0)).toBe(0);
+  // Trecho para baixo: seta a 180° e o mapa inverte para o percurso subir na tela.
+  const down = [node(1, .5, .2), node(2, .5, .8)];
+  expect(markerHeading(down, FLOOR, null)).toBeCloseTo(180);
+  expect(resolveMapOrientation(down, FLOOR, null, 0)).toBe(180);
+  // Sem rota, usa o rumo do deslocamento; sem rumo, aponta para cima.
+  expect(markerHeading([], FLOOR, { floorId: FLOOR, x: .5, y: .5, heading: 270 })).toBeCloseTo(270);
+  expect(markerHeading([], FLOOR, { floorId: FLOOR, x: .5, y: .5 })).toBe(0);
 });
 
 test("rota em L (curva de 90°) não gira o mapa em nenhum quadro", () => {
@@ -141,17 +147,20 @@ test("percurso à frente ignora outros pisos e começa na posição atual", () =
   expect(resolveMapOrientation([], FLOOR, null, 180)).toBe(180);
 });
 
-test("2D e 3D usam a mesma orientação: câmera e seta apontam para o topo da tela", () => {
+test("2D e 3D usam a mesma orientação: câmera 0°/180° e seta no trecho atual", () => {
+  // Câmera: 0° olha para o topo da planta; 180° para a base.
   for (const value of [0, 180] as const) {
     const forward = sceneHeadingDirection(sceneFloor, value);
-    // Mini shopping: topo da planta (coord_y menor) fica em +Z.
     expect(forward[2]).toBeCloseTo(value === 0 ? 1 : -1);
     expect(forward[0]).toBeCloseTo(0);
-    // Seta 3D: forma aponta para -Z antes do yaw; depois do yaw deve coincidir com `forward`.
-    const yaw = sceneYawForDirection(sceneHeadingDirection(sceneFloor, markerPlanRotation(value)));
+  }
+  // Seta 3D: acompanha o trecho atual (vertical ou horizontal), como no 2D.
+  for (const heading of [0, 90, 180, 270]) {
+    const yaw = sceneYawForDirection(sceneHeadingDirection(sceneFloor, heading));
     const arrow = [-Math.sin(yaw), 0, -Math.cos(yaw)];
-    expect(arrow[0]).toBeCloseTo(forward[0]);
-    expect(arrow[2]).toBeCloseTo(forward[2]);
+    const route = sceneHeadingDirection(sceneFloor, heading);
+    expect(arrow[0]).toBeCloseTo(route[0]);
+    expect(arrow[2]).toBeCloseTo(route[2]);
   }
 });
 

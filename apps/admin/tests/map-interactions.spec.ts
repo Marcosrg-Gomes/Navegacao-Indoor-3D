@@ -61,8 +61,7 @@ test("2D aproxima sob o cursor, mantém pontos clicáveis e enquadra origem e ro
   expect(zoomed.y).toBeCloseTo(offset.y * (1 - zoomed.zoom), 0);
   await page.getByRole("button", { name: "Ver piso inteiro", exact: true }).click();
   await map.locator('g[aria-label="ADIDAS"]').click();
-  await expect(page.getByRole("button", { name: "Traçar rota", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Traçar rota", exact: true }).click();
+  await page.getByRole("button", { name: /Traçar rota/ }).click();
   await expect(page.getByTestId("route-panel")).toBeVisible();
   await page.getByRole("button", { name: "Centralizar rota", exact: true }).click();
   expect((await view2d(map)).zoom).toBeGreaterThan(1);
@@ -137,7 +136,7 @@ test("Celular: arraste e pinça 2D/3D mantêm o zoom sem rolar a página ou abri
       await expect.poll(async () => Number(await map.getAttribute("data-zoom"))).toBeGreaterThan(beforeZoom * 1.5);
       const afterBox = (await map.boundingBox())!;
       expect(afterBox.y).toBeCloseTo(box.y, 0);
-      await expect(page.getByRole("button", { name: "Traçar rota", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /Traçar rota/ })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await map.screenshot({ path: info.outputPath(`map-${mode.toLowerCase()}-mobile-pinch.png`) });
     }

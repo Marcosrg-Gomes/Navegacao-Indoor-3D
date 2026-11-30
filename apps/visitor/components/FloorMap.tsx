@@ -15,7 +15,7 @@ import { getAssetUrl } from "@/services/api";
 import { RouteOverlay } from "./RouteOverlay";
 import type { PositionEstimate } from "@/positioning/types";
 import { colors } from "@/constants/colors";
-import { markerPlanRotation, type MapOrientation } from "./navigationOrientation";
+import { markerHeading, type MapOrientation } from "./navigationOrientation";
 import { isSvgPlan, orientPlanSvg } from "./planOrientation";
 import { usePlanSvg } from "@/hooks/usePlanSvg";
 import { plexFamily } from "@/constants/typography";
@@ -80,6 +80,8 @@ export function FloorMap({
   const planSvg = usePlanSvg(plantaUrl);
   const svgPlan = isSvgPlan(plantaUrl);
   const planOpacity = compact ? .58 : 1;
+  // A seta segue o trecho atual (vertical ou horizontal); a planta só alterna 0°/180°.
+  const markerRotation = markerHeading(routeNodes, floorId ?? position?.floorId, position ?? null);
 
   return (
     <View style={{ width, height, backgroundColor: compact ? colors.primarySoft : colors.bg }}>
@@ -96,7 +98,7 @@ export function FloorMap({
       accessibilityLabel="Mapa 2D do piso com nós e rota de navegação"
     >
       <G>
-        <SvgText x={width / 2} y={height * 0.055} fill={colors.textMuted} fontSize={13} fontWeight="800" textAnchor="middle">Norte</SvgText>
+        <SvgText transform={upright(width / 2, height * 0.055)} x={width / 2} y={height * 0.055} fill={colors.textMuted} fontSize={13} fontWeight="800" textAnchor="middle">Norte</SvgText>
         {planSvg ? null : plantaUrl ? (
           // Enquanto a planta SVG carrega a 180°, não exibe a imagem com textos invertidos.
           svgPlan && mapRotation === 180 ? null : <SvgImage
@@ -181,8 +183,29 @@ export function FloorMap({
           const transition = transitions.includes(node.tipo);
           const pinned = pinnedNodeIds.includes(node.id);
           const code = node.codigo.replace(/^(T|M)_LOJA_/, "");
-          const label = isOrigin ? position?.source === "simulation" ? null : compact ? "Você" : "Você está aqui" : isDestination || isHighlight ? node.nome || "Destino" : pinned ? "★ " + node.nome : compact && position?.source === "simulation" ? null : node.tipo === "banheiro" ? "WC" : transition ? node.tipo === "elevador" ? "Elevador" : "Escada" : compact ? nearbyStores.has(node.id) && detailZoom >= 1.4 ? node.nome : null : detailZoom >= 1.6 ? node.nome : node.tipo === "loja" ? code : null;
-          const labelWidth = Math.min(compact ? 92 : 174, (label?.length || 0) * (compact ? 5.8 : 6.5) + 16);
+          const storeName = node.nome || code;
+          const label = isOrigin
+            ? position?.source === "simulation"
+              ? null
+              : compact
+              ? "Você"
+              : "Você está aqui"
+            : isDestination || isHighlight
+            ? node.nome || "Destino"
+            : pinned
+            ? "★ " + storeName
+            : compact && position?.source === "simulation"
+            ? null
+            : node.tipo === "banheiro"
+            ? "WC"
+            : transition
+            ? node.tipo === "elevador"
+              ? "Elevador"
+              : "Escada"
+            : node.tipo === "loja"
+            ? storeName
+            : null;
+          const labelWidth = Math.min(compact ? 124 : 184, (label?.length || 0) * (compact ? 6.2 : 6.8) + 18);
           const labelX = Math.max(labelWidth / 2 + 4, Math.min(width - labelWidth / 2 - 4, toX(node.coord_x) + (isOrigin || isDestination ? 0 : node.coord_x < .5 ? -labelWidth / 2 - 12 : labelWidth / 2 + 12)));
           const preferredY = toY(node.coord_y) - (isOrigin || isDestination ? 23 * screenUp : 0);
           const labelY = [0, -26, 26, -52, 52].map((offset) => Math.max(16, Math.min(height - 16, preferredY + offset)))
@@ -198,12 +221,12 @@ export function FloorMap({
               : <Circle cx={toX(node.coord_x)} cy={toY(node.coord_y)} r={radius} fill={transition && !isOrigin ? colors.accessible : fill} stroke={colors.surface} strokeWidth={2} />}
             {label && labelY !== undefined && <G transform={`rotate(${-mapRotation} ${labelX} ${labelY})`}>
               <Rect x={labelX - labelWidth / 2} y={labelY - (compact ? 10 : 11)} width={labelWidth} height={compact ? 20 : 22} rx={compact ? 10 : 6} fill={isOrigin ? colors.success : isDestination ? colors.danger : colors.surface} stroke={isOrigin || isDestination ? colors.surface : colors.border} strokeWidth={1} />
-              <SvgText x={labelX} y={labelY + (compact ? 3 : 4)} fontSize={compact ? 10 : 11} fontFamily={plexFamily("600")} fontWeight="600" textAnchor="middle" fill={isOrigin || isDestination ? colors.textOnPrimary : colors.text}>{label.length > (compact ? 13 : 25) ? label.slice(0, compact ? 12 : 23) + "…" : label}</SvgText>
+              <SvgText x={labelX} y={labelY + (compact ? 3 : 4)} fontSize={compact ? 10 : 11} fontFamily={plexFamily("600")} fontWeight="600" textAnchor="middle" fill={isOrigin || isDestination ? colors.textOnPrimary : colors.text}>{label.length > (compact ? 16 : 26) ? label.slice(0, compact ? 15 : 24) + "…" : label}</SvgText>
             </G>}            
           </G>;
         })}
-        {position && position.floorId === floorId && <NavigationMarker x={toX(position.x)} y={toY(position.y)} rotation={markerPlanRotation(mapRotation)}
-          simulated={position.source === "simulation"} showLabel={!compact} />}
+        {position && position.floorId === floorId && <NavigationMarker x={toX(position.x)} y={toY(position.y)} rotation={markerRotation}
+          mapRotation={mapRotation} simulated={position.source === "simulation"} showLabel={!compact} />}
       </G>
     </Svg>
     </View>
@@ -211,17 +234,19 @@ export function FloorMap({
 }
 
 /**
- * Indicador de navegação: chevron com halo. Desenhado apontando para o topo da
- * planta e girado junto com ela (0°/180°), de modo que na tela aponta sempre para cima.
+ * Indicador de navegação 2D: seta preenchida dentro do ponto de posição,
+ * alinhada ao trecho atual da rota (vertical ou horizontal). A seta é fechada
+ * para não parecer cortada. A planta só alterna 0°/180°, então o rótulo é
+ * contra-rotacionado em torno do ponto para continuar legível e acima dele.
  */
-export function NavigationMarker({ x, y, rotation, simulated, showLabel }: { x: number; y: number; rotation: MapOrientation; simulated: boolean; showLabel: boolean }) {
+export function NavigationMarker({ x, y, rotation, mapRotation, simulated, showLabel }: { x: number; y: number; rotation: number; mapRotation: number; simulated: boolean; showLabel: boolean }) {
   return <G testID="position-marker" role="img" aria-label={simulated ? "Sua posição simulada; a seta indica o sentido do percurso" : "Sua última posição confirmada"}>
-    <Circle cx={x} cy={y} r={26} fill={colors.primary} opacity={.14} />
-    <Circle cx={x} cy={y} r={17} fill={colors.surface} stroke={colors.primary} strokeWidth={1.5} />
-    <G testID="position-arrow" transform={`translate(${x} ${y}) rotate(${rotation})`}>
-      <Path d="M 0 -13 L 10 9 L 0 4 L -10 9 Z" fill={colors.primary} stroke={colors.surface} strokeWidth={1.5} strokeLinejoin="round" />
+    <Circle cx={x} cy={y} r={22} fill={colors.primary} opacity={.12} pointerEvents="none" />
+    <Circle cx={x} cy={y} r={16} fill={colors.surface} stroke={colors.primary} strokeWidth={2} pointerEvents="none" />
+    <G testID="position-arrow" transform={`translate(${x} ${y}) rotate(${rotation})`} pointerEvents="none">
+      <Path d="M 0 -12 L 9 8 L 0 3.5 L -9 8 Z" fill={colors.primary} stroke={colors.surface} strokeWidth={1.5} strokeLinejoin="round" />
     </G>
-    {showLabel && <G transform={rotation ? `rotate(${-rotation} ${x} ${y})` : undefined}>
+    {showLabel && <G transform={`rotate(${-mapRotation} ${x} ${y})`}>
       <Rect x={x - 20} y={y - 44} width={40} height={18} rx={9} fill={colors.primary} />
       <SvgText x={x} y={y - 31} textAnchor="middle" fontSize={11} fontFamily={plexFamily("700")} fontWeight="700" fill={colors.textOnPrimary}>Você</SvgText>
     </G>}

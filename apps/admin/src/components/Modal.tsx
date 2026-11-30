@@ -1,5 +1,22 @@
 import React, { useEffect, useId, useRef } from "react";
 
+// A restauração de foco do WebKit usa atrasos; se outro modal abrir nesse
+// intervalo, os timers antigos roubariam o foco do novo formulário.
+const pendingRestores = new Set<number>();
+
+function cancelPendingRestores() {
+  pendingRestores.forEach((id) => window.clearTimeout(id));
+  pendingRestores.clear();
+}
+
+function scheduleRestore(restore: () => void, delay: number) {
+  const id = window.setTimeout(() => {
+    pendingRestores.delete(id);
+    restore();
+  }, delay);
+  pendingRestores.add(id);
+}
+
 type ModalProps = {
   title: string;
   onClose: () => void;
@@ -12,6 +29,8 @@ export function Modal({ title, onClose, children, width }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const previousRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    // Um modal novo cancela restaurações de foco pendentes do anterior.
+    cancelPendingRestores();
     // Captura o elemento que teve foco/clique antes de abrir este modal
     const handleFocus = (e: FocusEvent) => {
       if (!dialog.current || !dialog.current.contains(e.target as Node)) {
@@ -48,9 +67,9 @@ export function Modal({ title, onClose, children, width }: ModalProps) {
       // WebKit pode precisar de múltiplas tentativas para restaurar o foco após o modal fechar
       const restore = () => previousRef.current?.focus();
       restore();
-      setTimeout(restore, 50);
-      setTimeout(restore, 150);
-      setTimeout(restore, 300);
+      scheduleRestore(restore, 50);
+      scheduleRestore(restore, 150);
+      scheduleRestore(restore, 300);
     };
   }, [title]);
 

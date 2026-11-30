@@ -329,6 +329,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     paddingVertical: 10,
     paddingRight: 8,
+    ...(typeof document !== "undefined" ? ({ outlineStyle: "none" } as any) : {}),
   },
   searchInputError: {
     color: colors.danger,

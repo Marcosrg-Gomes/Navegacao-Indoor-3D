@@ -81,14 +81,14 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
     if (nav.simulationStatus === "running") nav.pauseSimulation();
     else if (nav.simulationStatus === "error" || !nav.route) void nav.recalculate();
     else if (nav.simulationStatus === "paused") void nav.resumeSimulation();
-    else if (arrived) onChooseDestination();
+    else if (arrived) void nav.completeNavigation();
     else void nav.startSimulation();
   }
 
   const primaryLabel = nav.simulationStatus === "running" ? "Pausar" :
     nav.routeStale || nav.simulationStatus === "error" || (!nav.route && !busy) ? "Tentar novamente" :
     nav.simulationStatus === "paused" ? "Continuar" :
-    arrived ? "Novo destino" : "Iniciar navegação";
+    arrived ? (nav.arrivalLoading ? "Confirmando…" : "Cheguei ao destino") : "Iniciar navegação";
 
   return <View testID="route-panel" style={[styles.panel, nav.arrivalLoading && styles.panelBusy]} accessibilityState={{ busy }}>
     {moving && !arrived && (
@@ -130,6 +130,10 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
         accessibilityState={{ disabled: busy }} onPress={primaryAction} style={[styles.primary, busy && styles.disabled]}>
         <Text style={styles.primaryText}>{primaryLabel}</Text>
       </TouchableOpacity>
+      {arrived && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Novo destino" disabled={busy}
+        accessibilityState={{ disabled: busy }} onPress={onChooseDestination} style={[styles.accessibleChip, busy && styles.disabled]}>
+        <Text style={styles.accessibleText}>Novo destino</Text>
+      </TouchableOpacity>}
       {!arrived && <TouchableOpacity testID="accessible-toggle" accessibilityRole="switch" accessibilityLabel="Rota acessível"
         accessibilityHint="Recalcula usando apenas elevadores e rampas" accessibilityState={{ checked: nav.acessivel, disabled: busy }}
         disabled={busy} onPress={() => nav.setAcessivel(!nav.acessivel)} style={[styles.accessibleChip, nav.acessivel && styles.accessibleChipOn, busy && styles.disabled]}>

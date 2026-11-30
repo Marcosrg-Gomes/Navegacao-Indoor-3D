@@ -60,7 +60,7 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
       setView((current) => followPosition({ ...current, zoom: Math.min(current.zoom, 1.6), rotation: orientation }, position, bounds, nextTurn));
     }
     if (position?.source !== "simulation") followedSimulation.current = false;
-  }, [compact, isFollowing, position?.source, position?.floorId, floor.id, bounds, nextTurn?.x, nextTurn?.y]);
+  }, [compact, isFollowing, position?.source, position?.floorId, floor.id, bounds, nextTurn?.x, nextTurn?.y, orientation]);
   useEffect(() => {
     if (locateRequest && position?.floorId === floor.id) {
       if (following === undefined) setLocalFollowing(true);

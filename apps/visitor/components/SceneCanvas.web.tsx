@@ -15,7 +15,7 @@ import { SceneLabels } from "./SceneLabels.web";
 import { MapLegend, MapToolbar } from "./MapToolbar";
 import { WalkCamera } from "./WalkCamera.web";
 import { sceneHeadingDirection, sceneTransform, sceneYawForDirection } from "./sceneTransform";
-import { markerPlanRotation, type MapOrientation } from "./navigationOrientation";
+import { markerHeading, type MapOrientation } from "./navigationOrientation";
 import { useMapOrientation } from "@/hooks/useMapOrientation";
 import { colors } from "@/constants/colors";
 import { FollowRouteButton, MapControls } from "./MapControls";
@@ -43,10 +43,10 @@ function Viewport({ model, props, orientation, command, onView, previewNext }: {
     return () => gl.domElement.removeEventListener("webglcontextlost", lost);
   }, [gl]);
   useEffect(() => { if (floor) callbacks.current.onReady(); else callbacks.current.onError("Piso ausente no catálogo 3D."); }, [floor, model]);
-  useEffect(() => { invalidate(); }, [props.position?.x, props.position?.y, props.position?.floorId, invalidate]);
+  useEffect(() => { invalidate(); }, [props.position?.x, props.position?.y, props.position?.floorId, orientation, invalidate]);
   if (!floor) return null;
-  // A câmera olha para `orientation`; a seta aponta para o mesmo rumo e, portanto, para cima na tela.
-  const markerYaw = sceneYawForDirection(sceneHeadingDirection(floor, markerPlanRotation(orientation)));
+  // A câmera segue a orientação 0°/180°; a seta acompanha o trecho atual (vertical ou horizontal).
+  const markerYaw = sceneYawForDirection(sceneHeadingDirection(floor, markerHeading(props.routeNodes, props.floorId, props.position)));
   return <>
     <color attach="background" args={[colors.bg]} />
     <ambientLight intensity={1.7} /><directionalLight position={[15, 45, 20]} intensity={2.2} />

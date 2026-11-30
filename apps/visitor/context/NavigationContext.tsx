@@ -472,9 +472,11 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
       setError(null);
       try {
+        const requestedNodeId = node.id;
         const active = await resolveOriginNode(node);
         const targetFloor = active.floor;
         node = active.node;
+        if (node.id !== requestedNodeId) throw new Error("O ponto selecionado não corresponde ao nó ativo do mapa.");
         if (request !== routeRequest.current) return;
         const shoppingChanged =
           shoppingId !== null && shoppingId !== targetFloor.shopping_id;
@@ -604,20 +606,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     }
   }, [originNode, shopping, remember, computeRoute, pauseSimulation]);
 
-  const returnToEntry = useCallback(async () => {
-    const request = routeRequest.current;
-    try {
-      if (!shoppingId) throw new Error("Escolha um shopping para consultar as entradas.");
-      const activeFloors = await listFloors(shoppingId);
-      const graphs = await Promise.all(activeFloors.map((item) => getFloorGraph(item.id)));
-      if (request !== routeRequest.current) return;
-      const entries = graphs.flatMap((item) => item.nos.filter((node) => node.tipo === "entrada").sort((a, b) => a.id - b.id));
-      const entry = entries.find((node) => node.id === entryNode?.id) || entries[0];
-      if (!entry) throw new Error("Nenhuma entrada ativa foi cadastrada neste shopping.");
-      await setDestinationNode(entry);
-    } catch (err) { if (request === routeRequest.current) setError(errorMessage(err, "Não foi possível consultar a entrada.")); }
-  }, [entryNode, shoppingId, setDestinationNode]);
-
   const clearRoute = useCallback(() => {
     routeRequest.current += 1;
     dispatchPosition({ type: "stop" });
@@ -633,8 +621,35 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
+  const returnToEntry = useCallback(async () => {
+    const request = ++routeRequest.current;
+    clearRoute();
+    try {
+      if (!shoppingId) throw new Error("Escolha um shopping para consultar as entradas.");
+      const activeFloors = await listFloors(shoppingId);
+      const graphs = await Promise.all(activeFloors.map((item) => getFloorGraph(item.id)));
+      if (request !== routeRequest.current) return;
+      const entries = graphs.flatMap((item) => item.nos.filter((node) => node.tipo === "entrada").sort((a, b) => a.id - b.id));
+      const entry = entries.find((node) => node.id === entryNode?.id) || entries[0];
+      if (!entry) throw new Error("Nenhuma entrada ativa foi cadastrada neste shopping.");
+      if (originNode) {
+        await setDestinationNode(entry);
+      } else {
+        await setOriginNode(entry, "manual");
+      }
+    } catch (err) {
+      if (request === routeRequest.current) setError(errorMessage(err, "Não foi possível consultar a entrada."));
+    }
+  }, [entryNode, shoppingId, originNode, setDestinationNode, setOriginNode, clearRoute]);
+
   const completeNavigation = useCallback(async () => {
-    if (!shopping || !destinationNodeId || !route || routeLoading || arrivalLoading || routeStale || (positionSession.simulated && !hasArrived)) return;
+    if (!shopping || !destinationNodeId || !route || routeLoading || arrivalLoading || routeStale) return;
+    // Na simulação, só permite confirmar após o percurso ter chegado ao destino.
+    if (positionSession.simulated) {
+      const arrived = positionSession.simulated?.routeRevision === route.revisao
+        && positionSession.status === "arrived";
+      if (!arrived) return;
+    }
     const endpoint = route.nos[route.nos.length - 1];
     if (!endpoint || endpoint.id !== destinationNodeId) return;
 
@@ -660,6 +675,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setFloorId(destinationNode.piso_id);
       dispatchPosition({ type: "confirm", node: destinationNode, source: "arrival",
         shoppingCode: shopping.codigo, at: Date.now(), revision: state.revisao });
+      // Salva o destino nos recentes para aparecer no "Explorar" e exibe o local correto como origem.
+      remember(shopping.codigo, destinationLoja ? `poi:${destinationLoja.codigo}` : `node:${destinationNode.codigo}`);
       setRoute(null);
       setHasArrived(true);
     } catch (err) {
@@ -667,7 +684,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } finally {
       if (request === routeRequest.current) setArrivalLoading(false);
     }
-  }, [shopping, destinationNodeId, route, routeLoading, arrivalLoading, graph, routeStale, positionSession.simulated]);
+  }, [shopping, destinationNodeId, route, routeLoading, arrivalLoading, graph, routeStale, positionSession.simulated, positionSession.status, remember, destinationLoja]);
 
   const recalculate = useCallback(async () => {
     if (!originNode || !destinationNodeId || arrivalLoading) return;

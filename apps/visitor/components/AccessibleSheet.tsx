@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AccessibilityInfo, findNodeHandle, Platform, StyleSheet, Text, View } from "react-native";
+import { renderSheetPortal } from "./sheetPortal";
 import { colors } from "@/constants/colors";
 import { WayfindingIcon } from "./WayfindingIcon";
 
@@ -78,7 +79,7 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
 
   const titleId = `sheet-title-${title.replace(/\s+/g, "-").toLowerCase()}`;
 
-  return (
+  const sheet = (
     <div
       role="dialog"
       aria-modal="true"
@@ -121,4 +122,10 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
       </div>
     </div>
   );
+
+  // O sheet é fixo ao viewport e precisa ficar acima da tab bar. Renderizado
+  // dentro da tela, o stacking context do navegador de abas pinta a tab bar
+  // por cima e corta o rodapé do sheet; no web o portal o move para o <body>.
+  if (Platform.OS === "web") return renderSheetPortal(sheet);
+  return sheet;
 }

@@ -9,13 +9,14 @@
  * - a planta/câmera só assume 0° ou 180°; nenhum ângulo intermediário;
  * - curvas laterais nunca giram o mapa; só uma inversão clara do sentido
  *   vertical do percurso à frente troca 0° ↔ 180°;
- * - a seta de navegação aponta sempre para cima na tela.
+ * - a seta acompanha o trecho imediato da rota (vertical ou horizontal),
+ *   alinhada ao percurso no mapa, sem girar a planta nas curvas.
  */
 import type { NoRota } from "../types";
 
 export type MapOrientation = 0 | 180;
 export type PlanPoint = { x: number; y: number };
-export type OrientationPosition = PlanPoint & { floorId: number; fromNodeId?: number; toNodeId?: number; source?: string };
+export type OrientationPosition = PlanPoint & { floorId: number; fromNodeId?: number; toNodeId?: number; source?: string; heading?: number };
 
 export const ALLOWED_ORIENTATIONS: readonly MapOrientation[] = [0, 180];
 /** Trecho do percurso (em coordenadas normalizadas) usado para decidir o sentido. */
@@ -51,15 +52,16 @@ export function snapOrientation(degrees: number): MapOrientation {
 /**
  * Decide a orientação a partir do vetor do percurso à frente.
  * Deslocamentos laterais (curvas) mantêm a orientação anterior.
+ * Só uma inversão clara do sentido vertical do percurso à frente troca 0° ↔ 180°.
  */
 export function orientationForVector(dx: number, dy: number, previous: MapOrientation | null): MapOrientation {
   const length = Math.hypot(dx, dy);
   if (!Number.isFinite(length) || length < 1e-9) return previous ?? 0;
-  const upward = -dy / length; // 1 = para cima na planta, -1 = para baixo
-  if (previous === null) return upward < -ORIENTATION_INITIAL_THRESHOLD ? 180 : 0;
-  if (previous === 0 && upward < -ORIENTATION_FLIP_THRESHOLD) return 180;
-  if (previous === 180 && upward > ORIENTATION_FLIP_THRESHOLD) return 0;
-  return previous;
+  // dy < 0 = indo para cima na planta (rumo 0°); dy > 0 = indo para baixo (rumo 180°).
+  const verticalShare = Math.abs(-dy) / length;
+  const threshold = previous === null ? ORIENTATION_INITIAL_THRESHOLD : ORIENTATION_FLIP_THRESHOLD;
+  if (verticalShare < threshold) return previous ?? 0; // curva lateral: mantém
+  return -dy > 0 ? 0 : 180;
 }
 
 /** Ponto a `distance` do início seguindo o percurso no mesmo piso. */
@@ -103,16 +105,39 @@ export function resolveMapOrientation(routeNodes: NoRota[], floorId: number, pos
 }
 
 /**
- * Rotação do desenho da seta no referencial da planta para que, depois de a
- * planta girar `orientation`, a seta continue apontando para cima na tela.
+ * Rumo do próximo passo da rota (0° = topo da planta, 90° = direita).
+ * A seta acompanha o trecho imediato (vertical ou horizontal); o mapa só
+ * alterna 0°/180° pelo percurso à frente.
  */
-export function markerPlanRotation(orientation: MapOrientation): MapOrientation {
-  return orientation;
+export function upcomingRouteHeading(
+  routeNodes: NoRota[],
+  floorId: number,
+  position?: OrientationPosition | null
+): number | null {
+  const path = upcomingFloorPath(routeNodes, floorId, position);
+  if (path.length < 2) return null;
+  const from = path[0];
+  let next = 1;
+  while (next < path.length && Math.hypot(path[next].x - from.x, path[next].y - from.y) < 1e-9) next++;
+  if (next >= path.length) return null;
+  return bearingBetween(from, path[next]);
 }
 
-/** Rotação final da seta na tela (desenho + planta): sempre 0°, isto é, para cima. */
-export function markerScreenRotation(orientation: MapOrientation): number {
-  return normalizeDegrees(markerPlanRotation(orientation) + orientation);
+/**
+ * Rumo da seta de posição: segue o trecho imediato da rota, mantendo a seta
+ * vertical ou horizontal conforme o corredor. Sem rota, usa o rumo do
+ * deslocamento e, na falta dele, aponta para o topo.
+ */
+export function markerHeading(
+  routeNodes: NoRota[],
+  floorId: number | undefined,
+  position?: OrientationPosition | null
+): number {
+  if (floorId !== undefined) {
+    const heading = upcomingRouteHeading(routeNodes, floorId, position);
+    if (heading !== null) return heading;
+  }
+  return normalizeDegrees(position?.heading ?? 0);
 }
 
 /** Rotação visual de um ponto da planta (em graus, sentido horário na tela). */
