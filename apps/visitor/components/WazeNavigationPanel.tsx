@@ -82,7 +82,7 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
     else if (nav.simulationStatus === "error" || !nav.route) void nav.recalculate();
     else if (nav.simulationStatus === "paused") void nav.resumeSimulation();
     else if (arrived) void nav.completeNavigation();
-    else void nav.startSimulation();
+    else void onStartNavigation(); // Navegação real: avança por "Próximo passo", sem simulação automática.
   }
 
   const primaryLabel = nav.simulationStatus === "running" ? "Pausar" :
