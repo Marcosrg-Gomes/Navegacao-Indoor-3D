@@ -20,6 +20,7 @@ services/api/app/static/models/
 services/api/app/static/plantas/
 test-results/
 playwright-report/
-evidence/*-artifacts/
+# Evidências transitórias do Playwright; relatórios versionáveis vivem em docs/.
+/evidence/
 *.blend*
 *.log

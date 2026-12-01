@@ -33,9 +33,8 @@ test("Explorar mantém pesquisa e filtros separados do mapa no celular", async (
 
 test("Reconhecer um lugar exige confirmação e Estou perdido recalcula mantendo destino", async ({ page }, info) => {
   await page.goto(visitorQrUrl("MINI-ENTRADA-PRINCIPAL"), { waitUntil: "domcontentloaded" });
-  // Sob carga, o WebKit headless demora mais para resolver o QR; esperar o
-  // rótulo evita depender de um tempo fixo (era a origem do flake).
-  await expect(page.getByTestId("origin-label")).toContainText("Entrada principal", { timeout: 20000 });
+  await page.waitForTimeout(2000);
+  await expect(page.getByTestId("origin-label")).toContainText("Entrada principal");
   await page.screenshot({ path: info.outputPath("intent-home.png") });
 });
 

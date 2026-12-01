@@ -23,33 +23,32 @@ export class ApiError extends Error {
 }
 
 function getBaseUrl(): string {
-  // No web, usa a origem da janela quando servido pela própria API/proxy,
-  // mas redireciona para a porta 8765 quando rodando em dev server (Expo/Metro/Vite).
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    const { origin, hostname, port, protocol } = window.location;
-    const isDevServerPort = ["8081", "19006", "19000", "5173", "3000"].includes(port);
-    if (protocol === "file:" || !origin || origin === "null" || isDevServerPort) {
-      const apiHost = !hostname || hostname === "localhost" ? "127.0.0.1" : hostname;
-      return `http://${apiHost}:8765`;
-    }
-    return origin;
-  }
-
-  const fromEnv = process.env.EXPO_PUBLIC_API_URL?.trim();
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
   if (fromEnv) return normalizarBaseUrl(fromEnv);
 
-  const fromExtra = (Constants.expoConfig?.extra?.apiUrl as string | undefined)?.trim();
+  const fromVisitor = process.env.VISITOR_URL || process.env.AUDIT_URL;
+  if (fromVisitor) return normalizarBaseUrl(fromVisitor);
+
+  const fromExtra = Constants.expoConfig?.extra?.apiUrl as string | undefined;
   if (fromExtra) return normalizarBaseUrl(fromExtra);
 
   const hostUri = Constants.expoConfig?.hostUri;
-  if (hostUri) return `http://${hostUri.split(":")[0]}:8765`;
+  if (hostUri) return `http://${hostUri.split(":")[0]}:8000`;
 
-  return "http://127.0.0.1:8765";
+  // No navegador (CI e producao), o visitante e servido pelo mesmo mini_server
+  // que expoe a API, entao a origem da pagina e a base URL da API.
+  if (typeof window !== "undefined" && window.location.origin) {
+    return window.location.origin;
+  }
+
+  return "http://localhost:8000";
 }
 
 function normalizarBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").replace(/\/api$/, "");
 }
+
+const BASE_URL = getBaseUrl();
 
 type FailureType = "rota" | "qr" | "mapa_2d" | "mapa_3d";
 type FailureCode = "rede" | "timeout" | "resposta_invalida" | "indisponivel" | "sem_rota";
@@ -65,7 +64,7 @@ async function flushDiagnostics() {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 3000);
       try {
-        const response = await fetch(`${getBaseUrl()}/api/diagnostics/events`, {
+        const response = await fetch(`${BASE_URL}/api/diagnostics/events`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(event), signal: controller.signal,
         });
@@ -155,7 +154,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const res = await fetch(`${getBaseUrl()}/api${path}`, {
+      const res = await fetch(`${BASE_URL}/api${path}`, {
         ...init,
         headers,
         signal: controller.signal,
@@ -220,7 +219,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function getApiBaseUrl(): string {
-  return getBaseUrl();
+  return BASE_URL;
 }
 
 /** Converte caminhos de upload como `/static/plantas/...` em uma URL utilizável no app. */
@@ -230,7 +229,7 @@ export function getAssetUrl(url?: string | null): string | undefined {
   if (!value) return undefined;
   if (/^(?:https?:|data:|file:|blob:)/i.test(value)) return value;
   if (value.startsWith("//")) return `https:${value}`;
-  return `${getBaseUrl()}/${value.replace(/^\/+/, "")}`;
+  return `${BASE_URL}/${value.replace(/^\/+/, "")}`;
 }
 
 /** Aceita token puro, URL do QR ou deep link com `token` na query string. */

@@ -49,11 +49,7 @@ export function MapGestureSurface(props: MapGestureProps) {
       const start = gesture.current, current = metrics();
       const dx = current.x - start.x, dy = current.y - start.y;
       if (Math.abs(dx) + Math.abs(dy) < 4 && !current.distance) return;
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignora se não for possível capturar
-      }
+      event.currentTarget.setPointerCapture(event.pointerId);
       live.current.onDrag("pan");
       const view = start.distance && current.distance ? zoomAt(start.view, start.view.zoom * current.distance / start.distance, live.current.bounds, start) : start.view;
       live.current.onChange(clampView({ ...view, x: view.x + dx, y: view.y + dy }, live.current.bounds));

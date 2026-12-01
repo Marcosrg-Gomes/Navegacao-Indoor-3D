@@ -7,10 +7,10 @@ import type { PositionEstimate } from "@/positioning/types";
 import { remainingRouteEdges } from "./remainingRoute";
 
 /** Desenha os trechos da rota ainda à frente, com setas direcionais. */
-export function RouteOverlay({ width, height, routeNodes, floorId, showEndpoints = true, position, mapRotation = 0, activeStepIndex }: {
-  width: number; height: number; routeNodes: NoRota[]; floorId?: number; showEndpoints?: boolean; position?: PositionEstimate | null; mapRotation?: number; activeStepIndex?: number;
+export function RouteOverlay({ width, height, routeNodes, floorId, showEndpoints = true, position, mapRotation = 0 }: {
+  width: number; height: number; routeNodes: NoRota[]; floorId?: number; showEndpoints?: boolean; position?: PositionEstimate | null; mapRotation?: number;
 }) {
-  const edges = remainingRouteEdges(routeNodes, position, activeStepIndex).filter((edge) => floorId === undefined || edge.floorId === floorId);
+  const edges = remainingRouteEdges(routeNodes, position).filter((edge) => floorId === undefined || edge.floorId === floorId);
   const toX = (n: { coord_x: number }) => coordenadaNormalizada(n.coord_x) * width;
   const toY = (n: { coord_y: number }) => coordenadaNormalizada(n.coord_y) * height;
   const visible = (n: NoRota) => floorId === undefined || n.piso_id === floorId;

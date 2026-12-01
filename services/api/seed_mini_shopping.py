@@ -8,33 +8,6 @@ from app.scene_contract import REPO_ROOT, load_catalog
 
 DEFAULT_CATALOG = REPO_ROOT / "assets/models/mini-shopping/scene-catalog-v1.json"
 
-# Rótulos legíveis para âncoras cujo catálogo repete o código como nome
-# (junções de corredor). O QR Code e a posição atual exibem `No.nome`.
-TYPE_LABELS = {
-    "corredor": "Corredor",
-    "loja": "Loja",
-    "entrada": "Entrada",
-    "banheiro": "Banheiro",
-    "escada_rolante": "Escada rolante",
-    "elevador": "Elevador",
-    "saida": "Saída",
-}
-FLOOR_LABELS = {"TERREO": "Térreo", "MEZANINO": "Mezanino"}
-
-
-def readable_node_name(code, spec, floor_specs):
-    """Mantém nomes de lojas/entradas; troca códigos crus por rótulos por tipo e piso."""
-    current = spec.get("name")
-    if current and current != code:
-        return current
-    label = TYPE_LABELS.get(spec.get("type"), "Ponto")
-    parts = code.split("_")
-    if spec.get("type") == "corredor" and len(parts) >= 3 and parts[1] == "COR":
-        label = f"Corredor {'esquerdo' if parts[2] == 'E' else 'direito'}"
-    floor_code = spec.get("floor_code")
-    floor_name = (floor_specs.get(floor_code) or {}).get("name") or FLOOR_LABELS.get(floor_code, floor_code)
-    return f"{label} — {floor_name}" if floor_name else label
-
 
 def seed_mini_shopping(db, catalog_path=DEFAULT_CATALOG):
     catalog = load_catalog(catalog_path)
@@ -56,18 +29,14 @@ def seed_mini_shopping(db, catalog_path=DEFAULT_CATALOG):
             db.flush()
         floors[code] = floor
     for code, spec in catalog["anchors"].items():
-        display_name = readable_node_name(code, spec, catalog["floors"])
         node = db.query(No).filter_by(codigo=code).first()
         if node and node.piso_id != floors[spec["floor_code"]].id:
             raise ValueError(f"Código de nó em outro piso: {code}")
         if node is None:
-            node = No(codigo=code, piso_id=floors[spec["floor_code"]].id, nome=display_name,
+            node = No(codigo=code, piso_id=floors[spec["floor_code"]].id, nome=spec["name"],
                       coord_x=spec["coord_x"], coord_y=spec["coord_y"], tipo=spec["type"], ativo=True)
             db.add(node)
             db.flush()
-        elif node.nome == code:
-            # Bancos criados antes desta regra guardavam o código como nome.
-            node.nome = display_name
         nodes[code] = node
     for code, spec in catalog["pois"].items():
         category = db.query(Categoria).filter_by(nome=spec["category"]).first()

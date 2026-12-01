@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 from app.models import Aresta, No, Piso, Shopping
 
 class NavigationEngine:
-    """Motor de navegação indoor usando algoritmo de Dijkstra."""
+    """Motor de navegação indoor usando Dijkstra sobre o grafo persistido.
+
+    Centralizar a regra na API garante que visitante e painel recebam as mesmas
+    restrições de bloqueio, direção e acessibilidade. Coordenadas apresentam a
+    rota; elas nunca substituem a conectividade cadastrada no grafo.
+    """
     
     def __init__(self, db: Session):
         self.db = db
@@ -35,6 +40,8 @@ class NavigationEngine:
             shopping_id=no_origem.piso.shopping_id,
         )
 
+        # O filtro de acessibilidade ocorre antes do Dijkstra; assim, o menor
+        # caminho retornado já é válido e não exige correção no cliente.
         caminho_ids, distancia = self._dijkstra(graph, origem_id, destino_id)
 
         if caminho_ids is None or distancia is None:

@@ -23,7 +23,7 @@ export function SceneLabels({ scene, floor, origin, destination, simulated, posi
     if (!poi && !primary && !transition) return [];
     if (mobile && poi && !primary && !nearbyStoreIds.has(anchor.node_id)) return [];
     if (simulated && (anchor.node_id === origin || (!primary && mobile))) return [];
-    const text = anchor.node_id === origin ? "Você está aqui" : anchor.node_id === destination ? anchor.name : anchor.type === "elevador" ? "↕ Elevador" : transition ? "↕ Escada" : anchor.type === "banheiro" ? "WC" : (anchor.name || poi!.codigo);
+    const text = anchor.node_id === origin ? "Você está aqui" : anchor.node_id === destination ? anchor.name : anchor.type === "elevador" ? "↕ Elevador" : transition ? "↕ Escada" : anchor.type === "banheiro" ? "WC" : compact ? poi!.codigo : anchor.name;
     const color = anchor.node_id === origin ? colors.origin : anchor.node_id === destination ? colors.destination : transition ? colors.accessible : colors.textMuted;
     return [{ anchor, poi, text, color, primary, rank: primary ? 0 : anchor.type === "elevador" ? 1 : transition ? 2 : 3 }];
   }).sort((a, b) => a.rank - b.rank), [scene, floor, origin, destination, simulated, compact, mobile, position?.x, position?.y, view.target[0], view.target[2]]);

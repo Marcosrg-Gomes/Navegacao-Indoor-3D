@@ -1,4 +1,4 @@
-import { bearingBetween, normalizeDegrees, rotatePlanVector, snapOrientation, type MapOrientation } from "./navigationOrientation";
+import { bearingBetween, orientationForVector, rotatePlanVector, type MapOrientation } from "./navigationOrientation";
 
 export type MapView = { zoom: number; x: number; y: number; rotation: MapOrientation };
 export type MapBounds = { width: number; height: number; mapWidth: number; mapHeight: number };
@@ -49,7 +49,7 @@ export function nearbyView(bounds: MapBounds, position?: { x: number; y: number 
 
 export function centerOnPosition(view: MapView, position: { x: number; y: number }, bounds: MapBounds): MapView {
   const displacement = rotate((position.x - .5) * bounds.mapWidth * view.zoom, (position.y - .5) * bounds.mapHeight * view.zoom, view.rotation);
-  return clampView({ ...view, x: -displacement.x, y: -displacement.y, rotation: view.rotation }, bounds);
+  return clampView({ ...view, x: -displacement.x, y: -displacement.y }, bounds);
 }
 
 export function directionFromTo(fromX: number, fromY: number, toX: number, toY: number): number {
@@ -58,20 +58,17 @@ export function directionFromTo(fromX: number, fromY: number, toX: number, toY: 
 
 export function mapRotationForHeading(heading?: number, previous: MapOrientation | null = null): MapOrientation {
   if (heading === undefined || !Number.isFinite(heading)) return previous ?? 0;
-  const value = normalizeDegrees(heading);
-  // Deslocamento lateral (curva à direita/esquerda): mantém a orientação anterior.
-  if (value >= 80 && value <= 100) return previous ?? 0;
-  if (value >= 260 && value <= 280) return previous ?? 0;
-  return value > 90 && value < 270 ? 180 : 0;
+  const angle = heading * Math.PI / 180;
+  return orientationForVector(Math.sin(angle), -Math.cos(angle), previous);
 }
 
 export function followPosition(view: MapView, position: { x: number; y: number; heading?: number }, bounds: MapBounds, nextTurn?: { x: number; y: number }): MapView {
-  const rotation: MapOrientation = view.rotation;
+  const rotation = view.rotation;
   const turnAtOne = nextTurn ? rotate((nextTurn.x - position.x) * bounds.mapWidth, (nextTurn.y - position.y) * bounds.mapHeight, rotation) : { x: 0, y: 0 };
   const zoom = nextTurn ? Math.max(1, Math.min(view.zoom, (bounds.width * .72) / Math.max(1, Math.abs(turnAtOne.x)), (bounds.height * .64) / Math.max(1, Math.abs(turnAtOne.y)))) : view.zoom;
   const centered = centerOnPosition({ ...view, zoom, rotation }, position, bounds);
   const upcoming = { x: turnAtOne.x * zoom, y: turnAtOne.y * zoom };
   const offsetX = Math.max(-bounds.width * .12, Math.min(bounds.width * .12, -upcoming.x * .22));
-  const offsetY = Math.max(-bounds.height * .12, Math.min(bounds.height * .18, bounds.height * .16 + (nextTurn ? -upcoming.y * .22 : 0)));
+  const offsetY = Math.max(-bounds.height * .12, Math.min(bounds.height * .15, nextTurn ? -upcoming.y * .22 : bounds.height * .1));
   return clampView({ ...centered, x: centered.x + offsetX, y: centered.y + offsetY, rotation }, bounds);
 }

@@ -100,11 +100,7 @@ export function SceneMap(props: SceneMapProps) {
     {hasUsed3d && scene && !failure && <View style={{ display: show3d ? "flex" : "none" }}><SceneBoundary key={`${props.shoppingId}-${attempt}`} onError={setFailure}>
       <Suspense fallback={null}><SceneCanvas {...props} scene={scene} onReady={() => setReady(true)} onProgress={setProgress} onError={setFailure} /></Suspense>
     </SceneBoundary></View>}
-    <View style={{ display: !show3d || !ready ? "flex" : "none" }}>
-      {React.isValidElement<{ activeStepIndex?: number; navigating?: boolean }>(props.fallback)
-        ? React.cloneElement(props.fallback, { activeStepIndex: props.activeStepIndex, navigating: props.navigating })
-        : props.fallback}
-    </View>
+    <View style={{ display: !show3d || !ready ? "flex" : "none" }}>{props.fallback}</View>
   </View>;
 }
 
