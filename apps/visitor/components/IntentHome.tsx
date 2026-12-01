@@ -62,7 +62,7 @@ export function IntentHome({ directory, onOrigin, onSaved, onMap, onPoi, onHelp 
 
 const styles = StyleSheet.create({
   screen: { gap: 22 },
-  intro: { gap: 10, paddingTop: 4 },
+  intro: { gap: 10, paddingTop: 4, zIndex: 100 },
   introTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   position: { backgroundColor: "#ffffff", borderWidth: 1, borderColor: rule, borderLeftWidth: 6, borderLeftColor: colors.sun, borderRadius: 12, padding: 16, gap: 12 },
   positionHeading: { flexDirection: "row", alignItems: "center", gap: 12 },

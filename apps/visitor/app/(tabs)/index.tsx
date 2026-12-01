@@ -44,28 +44,21 @@ export default function MapScreen() {
   const guideOffset = useRef(0);
   const goToMap = () => scroll.current?.scrollTo({ y: mapOffset.current, animated: false });
   const [fullMap, setFullMap] = useState(false);
-  // A visão geral da rota começa sem acompanhar; "Iniciar navegação" ativa o
-  // acompanhamento e centraliza o mapa na posição confirmada.
-  const [following, setFollowing] = useState(false);
-  const [navigating, setNavigating] = useState(false);
-  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [following, setFollowing] = useState(true);
   const [mobileMapSpace, setMobileMapSpace] = useState(0);
   const [lost, setLost] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [preview, setPreview] = useState<EtapaRota | null>(null);
+  const [navigating, setNavigating] = useState(false);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
   const activeRoute = !nav.hasArrived && !!(nav.route || nav.routeLoading || nav.routeError);
   const showMap = fullMap || activeRoute || nav.hasArrived;
   const nearFavorites = directory.places.filter((place) => (preferences.data.favorites[nav.shopping?.codigo || ""] || []).includes(place.key) && directory.distances?.[place.node.id] !== undefined && directory.distances[place.node.id] <= 35);
   async function previewStep(step: EtapaRota) { await nav.selectFloor(step.piso_origem_id); setPreview(step); requestAnimationFrame(goToMap); }
-  useEffect(() => { setPreview(null); }, [nav.route, nav.hasArrived]);
-  // Reseta o índice de passo ao mudar de rota
-  useEffect(() => { setActiveStepIndex(0); }, [nav.route?.revisao]);
-
+  useEffect(() => { setPreview(null); setNavigating(false); setActiveStepIndex(0); }, [nav.route, nav.hasArrived]);
 
   const params = useLocalSearchParams<{ qr?: string; token?: string; manualOrigin?: string; shopping?: string; floor?: string; locate?: string }>();
   // Ler parâmetros QR diretamente da URL do navegador.
-  // Expo Router web pode não expor query params via useLocalSearchParams;
-  // lê window.location.href diretamente no corpo do componente.
   let urlQr: string | undefined;
   let urlToken: string | undefined;
   if (typeof window !== "undefined" && window.location.search) {
@@ -87,42 +80,40 @@ export default function MapScreen() {
   const viewportWidth = split ? Math.max(420, width - RAIL_WIDTH - SPLIT_SIDE - 50) : Math.max(240, Math.min(width - 34, 1080));
   const mapHeight = split ? Math.max(420, height - 190) : Math.min(600, Math.max(420, height * .64));
   const [locateRequest, setLocateRequest] = useState(0);
+
   function locate() {
     setFollowing(true);
     setLocateRequest((value) => value + 1);
     const floorId = nav.positionEstimate?.floorId ?? nav.originNode?.piso_id;
     if (floorId && floorId !== nav.floor?.id) void nav.selectFloor(floorId);
   }
-  // "Iniciar navegação" passa a acompanhar a posição e centraliza o mapa; o
-  // botão vira "Encerrar navegação" enquanto o modo estiver ativo.
-  function startNavigation() {
-    setNavigating(true);
+
+  function startRealNavigation() {
     setActiveStepIndex(0);
+    setNavigating(true);
     locate();
   }
-  function stopNavigation() {
+
+  function stopRealNavigation() {
     setNavigating(false);
-    setFollowing(false);
+    setActiveStepIndex(0);
   }
-  function handleNextStep() {
-    const steps = nav.route?.etapas?.filter((s) => s.tipo !== "inicio") ?? [];
-    const nextIdx = Math.min(activeStepIndex + 1, steps.length - 1);
-    const nextStep = steps[nextIdx];
-    setActiveStepIndex(nextIdx);
-    if (nextStep && nextStep.piso_origem_id !== nav.floor?.id) void nav.selectFloor(nextStep.piso_origem_id);
-    locate();
+
+  function nextRealStep() {
+    const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
+    const nextIndex = Math.min(activeStepIndex + 1, Math.max(0, steps.length - 1));
+    setActiveStepIndex(nextIndex);
+    const targetFloor = steps[nextIndex]?.piso_origem_id;
+    if (targetFloor && targetFloor !== nav.floor?.id) void nav.selectFloor(targetFloor);
   }
-  function handlePrevStep() {
-    const prevIdx = Math.max(0, activeStepIndex - 1);
-    const steps = nav.route?.etapas?.filter((s) => s.tipo !== "inicio") ?? [];
-    const prevStep = steps[prevIdx];
-    setActiveStepIndex(prevIdx);
-    if (prevStep && prevStep.piso_origem_id !== nav.floor?.id) void nav.selectFloor(prevStep.piso_origem_id);
-    locate();
+
+  function prevRealStep() {
+    const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
+    const prevIndex = Math.max(0, activeStepIndex - 1);
+    setActiveStepIndex(prevIndex);
+    const targetFloor = steps[prevIndex]?.piso_origem_id;
+    if (targetFloor && targetFloor !== nav.floor?.id) void nav.selectFloor(targetFloor);
   }
-  useEffect(() => {
-    if (!activeRoute) { setNavigating(false); setActiveStepIndex(0); }
-  }, [activeRoute]);
 
   const [manual, setManual] = useState(false);
   const [help, setHelp] = useState(false);
@@ -132,20 +123,22 @@ export default function MapScreen() {
   const [poi, setPoi] = useState<Loja | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
-  const qrRead = useRef<string | null>(null);
+
   useEffect(() => {
     if (nav.hasArrived) setLocateRequest((value) => value + 1);
   }, [nav.hasArrived]);
   useEffect(() => {
-    if (following && nav.positionEstimate?.floorId && nav.floor?.id !== nav.positionEstimate.floorId)
+    if (following && nav.simulationStatus !== "idle" && nav.positionEstimate?.floorId && nav.floor?.id !== nav.positionEstimate.floorId)
       void nav.selectFloor(nav.positionEstimate.floorId);
-  }, [following, nav.positionEstimate?.floorId, nav.floor?.id]);
+  }, [following, nav.simulationStatus, nav.positionEstimate?.floorId, nav.floor?.id]);
+  useEffect(() => { if (nav.simulationStatus === "running" && nav.simulationProgress?.traveledMeters === 0) setFollowing(true); }, [nav.simulationStatus]);
   useEffect(() => {
     if (params.locate === "1" && !nav.loading && nav.originNode) { setFullMap(true); locate(); router.setParams({ locate: "" }); }
   }, [params.locate, nav.loading, nav.originNode?.id]);
   useEffect(() => {
     if (params.manualOrigin === "1") { setManual(true); router.setParams({ manualOrigin: "" }); }
   }, [params.manualOrigin]);
+
   const qrProcessingRef = useRef(false);
   useEffect(() => {
     const token = qrParam || tokenParam;
@@ -154,7 +147,8 @@ export default function MapScreen() {
     qrProcessingRef.current = true;
     setQrBusy(true);
     setLocalError(null);
-    resolveQrCode(token).then((result) => nav.setOriginNode(result.no, "qr"))
+    resolveQrCode(token)
+      .then((result) => nav.setOriginNode(result.no, "qr"))
       .catch((e) => { setLocalError(e.message); setManual(true); })
       .finally(() => {
         setQrBusy(false);
@@ -172,14 +166,28 @@ export default function MapScreen() {
   }, [nav.loading, params.shopping, params.floor]);
 
   async function chooseOrigin(node: No) {
-    try { await nav.setOriginNode(node); setManual(false); setLocalError(null); }
-    catch (error) { setLocalError(error instanceof Error ? error.message : "Falha ao definir a origem."); }
+    try {
+      await nav.setOriginNode(node, "manual");
+      setManual(false);
+      setLocalError(null);
+      locate();
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : "Falha ao definir a origem.");
+    }
   }
+
   async function navigateTo(destination: Loja) {
     setPoi(null);
     await nav.setDestinationLoja(destination);
     if (!nav.originNode) setManual(true);
   }
+
+  async function navigateToNode(destination: No) {
+    setPoi(null);
+    await nav.setDestinationNode(destination);
+    if (!nav.originNode) setManual(true);
+  }
+
   async function inspectNode(node: No) {
     try {
       const pois = await listPois({ shopping_id: nav.shopping?.id, piso_id: node.piso_id });
@@ -192,19 +200,22 @@ export default function MapScreen() {
   const error = localError || nav.error;
   const status = nav.destinationLoja ? getStatusOperacional(nav.destinationLoja) : null;
   const renderMap = (surfaceHeight: number, compact: boolean) => nav.floor ? <SceneMap
-    initialMode="auto" compact={compact} controlsTop={compact ? activeRoute ? 106 : 72 : undefined} controlsBottom={compact ? 164 : undefined}
+    initialMode="auto" compact={compact} controlsTop={compact ? activeRoute ? 90 : 75 : undefined}
     navigationRevision={nav.navigationRevision} previewStep={preview}
     shoppingId={nav.shopping?.id} floorId={nav.floor.id} width={compact ? width : viewportWidth} height={surfaceHeight}
     routeNodes={nav.routeDisplayNodes} originNodeId={nav.originNode?.id} position={nav.positionEstimate}
-    following={following && !!nav.positionEstimate} onExplore={() => setFollowing(false)}
+    following={following && nav.simulationStatus !== "idle"} onExplore={() => setFollowing(false)}
     destinationNodeId={nav.hasArrived ? undefined : nav.destinationNodeId} onLocate={locate} locateRequest={locateRequest} hasOrigin={!!nav.originNode}
+    activeStepIndex={navigating ? activeStepIndex : undefined} navigating={navigating}
     onPoiPress={(id) => { void getPoi(id).then(setPoi).catch((cause) => setLocalError(cause.message)); }}
-    fallback={nav.graph?.piso_id === nav.floor.id ? <Map2D key={nav.floor.id} compact={compact} controlsTop={compact ? activeRoute ? 106 : 72 : undefined} width={compact ? width : viewportWidth} height={surfaceHeight}
+    fallback={nav.graph?.piso_id === nav.floor.id ? <Map2D key={nav.floor.id} compact={compact} controlsTop={compact ? activeRoute ? 90 : 75 : undefined} width={compact ? width : viewportWidth} height={surfaceHeight}
       floor={nav.floor} graph={nav.graph} routeNodes={nav.routeDisplayNodes} origin={nav.originNode} position={nav.positionEstimate}
-      following={following && !!nav.positionEstimate} onExplore={() => setFollowing(false)}
+      following={following && nav.simulationStatus !== "idle"} onExplore={() => setFollowing(false)}
       destination={nav.hasArrived ? undefined : nav.destinationNodeId} onNodePress={(node) => void inspectNode(node)}
+      activeStepIndex={navigating ? activeStepIndex : undefined} navigating={navigating}
       onLocate={locate} locateRequest={locateRequest} highlight={preview?.referencia_no_id ?? preview?.no_destino_id} />
       : <ActivityIndicator accessibilityLabel="Carregando piso" />} /> : <ActivityIndicator accessibilityLabel="Carregando piso" />;
+
   const sideContent = <>
         {(nav.loading || qrBusy) && <View style={styles.row}><ActivityIndicator /><Text>Carregando mapa e localização…</Text></View>}
         {error && <View style={styles.error} accessibilityRole="alert">
@@ -213,8 +224,35 @@ export default function MapScreen() {
             <Text style={styles.link}>Tentar novamente</Text>
           </TouchableOpacity>
         </View>}
-        {!showMap && <IntentHome directory={directory} onOrigin={() => setManual(true)} onSaved={() => setSavedOpen(true)} onMap={() => router.push("/map")} onPoi={setPoi} onHelp={() => setHelp(true)} />}
+        {!showMap && <IntentHome directory={directory} onOrigin={() => setManual(true)} onSaved={() => setSavedOpen(true)} onMap={() => router.push("/map")} onPoi={(p) => void navigateTo(p)} onHelp={() => setHelp(true)} />}
         {showMap && <Text accessibilityRole="header" style={d.section}>{activeRoute ? "Seu caminho" : nav.hasArrived ? "Você chegou." : "Mapa do shopping"}</Text>}
+
+        {/* Banner de Destino Pendente sem Origem (Desktop) */}
+        {nav.destinationNodeId && !nav.originNode && (
+          <View style={styles.desktopPendingCard}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={styles.pendingIconBox}>
+                <WayfindingIcon name="arrive" color={colors.primaryDark} size={20} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pendingCardLabel}>Destino selecionado:</Text>
+                <Text style={styles.location}>{nav.destinationName}</Text>
+              </View>
+            </View>
+            <Text style={styles.small}>
+              Para traçar a rota até este local, precisamos saber seu ponto de partida.
+            </Text>
+            <View style={styles.row}>
+              <DsButton variant="primary" onPress={() => setManual(true)}>
+                Definir onde estou agora
+              </DsButton>
+              <DsButton variant="outline" onPress={() => nav.clearRoute()}>
+                Cancelar destino
+              </DsButton>
+            </View>
+          </View>
+        )}
+
         {preferences.data.nearbyAlerts && nav.originNode && nearFavorites.length > 0 && <View style={d.line} accessibilityLiveRegion="polite"><Text style={d.label}>SEUS LUGARES POR PERTO</Text><Text style={d.text}>{nearFavorites.map((place) => place.name + " · " + Math.round(directory.distances![place.node.id]) + " m").join(" / ")}</Text><Text style={d.muted}>Até 35 m de percurso da última posição confirmada. Atualize por QR para conferir ao caminhar.</Text></View>}
         {showMap && !activeRoute && !nav.hasArrived && <TouchableOpacity accessibilityRole="button" style={d.link} onPress={() => { setFullMap(false); if (nav.hasArrived) nav.clearRoute(); }}><Text style={d.linkText}>← Buscar outro destino</Text></TouchableOpacity>}
         {nav.hasArrived && <View testID="arrival-notice" style={styles.arrival} accessibilityRole="alert" accessibilityLiveRegion="assertive">
@@ -229,7 +267,7 @@ export default function MapScreen() {
           </View>
         </View>}
         {showMap && !activeRoute && !nav.hasArrived && <>
-        <View style={styles.topLine}><View style={{ flex: 1 }}><SearchBar onSelect={setPoi} shoppingId={nav.shopping?.id} /></View>
+        <View style={styles.topLine}><View style={{ flex: 1 }}><SearchBar onSelect={(loja) => void navigateTo(loja)} onSelectNode={(node) => void navigateToNode(node)} shoppingId={nav.shopping?.id} /></View>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Ajuda" style={styles.iconButton} onPress={() => setHelp(true)}><WayfindingIcon name="help" /></TouchableOpacity></View>
         <FirstVisitHelp onOpen={() => setHelp(true)} />
         {nav.shoppings.length > 1 && <ScrollView horizontal contentContainerStyle={styles.row} accessibilityLabel="Seletor de shopping">
@@ -268,7 +306,7 @@ export default function MapScreen() {
           <Text style={styles.small}>A opção avalia o caminho cadastrado. Ela não confirma as condições de acessibilidade dentro de cada loja.</Text>
         </View>}
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: options }} style={styles.helpButton} onPress={() => setOptions((value) => !value)}><Text style={styles.link}>{options ? "Menos opções" : "Mais opções de navegação"}</Text></TouchableOpacity>
-        {options && <View style={styles.row}><DsButton variant="outline" onPress={() => { void nav.returnToEntry().then(() => { if (!nav.originNode) setManual(true); }); }}>
+        {options && <View style={styles.row}><DsButton variant="outline" onPress={() => { void nav.returnToEntry().then(() => locate()); }}>
           Voltar para a entrada
         </DsButton><DsButton variant="outline" onPress={() => router.push("/explore")}>
           Favoritos e recentes
@@ -278,6 +316,7 @@ export default function MapScreen() {
         {(activeRoute || nav.hasArrived) && nav.originUpdate && <Text style={d.muted} testID="location-update">{nav.floors.find((f) => f.id === nav.originNode?.piso_id)?.nome} · {({ qr: "QR Code", manual: "Seleção manual", arrival: "Chegada confirmada" })[nav.originUpdate.source]}</Text>}
         {activeRoute && <View onLayout={(event) => { guideOffset.current = event.nativeEvent.layout.y; }}><RouteGuide onMap={goToMap} onLost={() => setLost(true)} onPreview={(step) => void previewStep(step)} /></View>}
   </>;
+
   const mapBlock = <>
         {showMap && <View style={{ gap: 12 }} onLayout={(event) => { mapOffset.current = event.nativeEvent.layout.y; }}>
         {activeRoute && <View style={d.row}><TouchableOpacity accessibilityRole="button" style={d.link} onPress={() => scroll.current?.scrollTo({ y: guideOffset.current, animated: false })}><Text style={d.linkText}>↑ Voltar às instruções</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={d.link} onPress={() => setLost(true)}><Text style={d.linkText}>Corrigir localização</Text></TouchableOpacity></View>}
@@ -298,42 +337,256 @@ export default function MapScreen() {
           <Text style={status !== "aberto" ? styles.errorText : styles.small}>{status && STATUS_OPERACIONAL_LABEL[status]} · Ver informações</Text>
           {status !== "aberto" && <Text style={styles.errorText}>Atendimento indisponível neste local.</Text>}
         </TouchableOpacity>}
-
-
         </View>}
   </>;
+
   return (
     <View style={styles.screen} role="main" accessibilityLabel="Mapa e instruções de navegação">
-      {mobileJourney ? <View style={[styles.mobileJourney, { paddingTop: insets.top, backgroundColor: activeRoute ? colors.primaryDark : colors.bg }]}>
-        <StatusBar style={activeRoute ? "light" : "dark"} backgroundColor={activeRoute ? colors.primaryDark : colors.bg} />
-        <View style={styles.mobileMap} onLayout={(event) => setMobileMapSpace(Math.floor(event.nativeEvent.layout.height))}>
-          {renderMap(mobileMapSpace || mobileMapHeight, true)}
-          {activeRoute ? <View style={styles.mobileTop}><WazeManeuverBanner navigating={navigating} currentStepIndex={activeStepIndex} /></View> : <View style={styles.mobileTop}>
-            <View style={styles.mobileSearchRow}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Pesquisar destinos" style={styles.mobileSearch} onPress={() => router.push("/explore")}><WayfindingIcon name="search" color="#223246" /><Text style={styles.mobileSearchText} numberOfLines={1}>Para onde você vai?</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel="Ajuda" style={styles.mobileHelp} onPress={() => setHelp(true)}><WayfindingIcon name="help" color="#223246" /></TouchableOpacity></View>
-          </View>}
-          <FloorSwitcher floors={nav.floors} currentId={nav.floor?.id} top={Platform.OS === "web" ? activeRoute ? 155 : 136 : activeRoute ? 90 : 76}
-            onSelect={(floorId) => { setFollowing(false); void nav.selectFloor(floorId); }} />
-          {(nav.mapError || error) && <View style={styles.mobileError} accessibilityRole="alert"><Text style={styles.errorText}>{error || nav.mapError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { setLocalError(null); nav.clearError(); void nav.refresh(); }}><Text style={styles.link}>Tentar novamente</Text></TouchableOpacity></View>}
+      {mobileJourney ? (
+        <View style={[styles.mobileJourney, { paddingTop: insets.top, backgroundColor: activeRoute ? colors.primaryDark : colors.bg }]}>
+          <StatusBar style={activeRoute ? "light" : "dark"} backgroundColor={activeRoute ? colors.primaryDark : colors.bg} />
+          <View style={styles.mobileMap} onLayout={(event) => setMobileMapSpace(Math.floor(event.nativeEvent.layout.height))}>
+            {renderMap(mobileMapSpace || mobileMapHeight, true)}
+            {activeRoute ? (
+              <View style={styles.mobileTop}><WazeManeuverBanner navigating={navigating} currentStepIndex={activeStepIndex} /></View>
+            ) : (
+              <View style={styles.mobileTop} pointerEvents="box-none">
+                <View style={styles.mobileSearchRow}>
+                  <View style={{ flex: 1 }}>
+                    <SearchBar
+                      onSelect={(loja) => void navigateTo(loja)}
+                      onSelectNode={(node) => void navigateToNode(node)}
+                      shoppingId={nav.shopping?.id}
+                      placeholder="Para onde você vai?"
+                    />
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Ajuda"
+                    style={styles.mobileHelp}
+                    onPress={() => setHelp(true)}
+                  >
+                    <WayfindingIcon name="help" color="#223246" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+            <FloorSwitcher
+              floors={nav.floors}
+              currentId={nav.floor?.id}
+              top={Platform.OS === "web" ? activeRoute ? 155 : 136 : activeRoute ? 90 : 76}
+              onSelect={(floorId) => { setFollowing(false); void nav.selectFloor(floorId); }}
+            />
+            {(nav.mapError || error) && (
+              <View style={styles.mobileError} accessibilityRole="alert">
+                <Text style={styles.errorText}>{error || nav.mapError}</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={() => { setLocalError(null); nav.clearError(); void nav.refresh(); }}>
+                  <Text style={styles.link}>Tentar novamente</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+
+          {/* Painel Inferior Mobile Responsivo com Suporte a Destino Pendente e Confirmação de Origem */}
+          {activeRoute ? (
+            <WazeNavigationPanel
+              navigating={navigating}
+              currentStepIndex={activeStepIndex}
+              onStartNavigation={startRealNavigation}
+              onStopNavigation={stopRealNavigation}
+              onNextStep={nextRealStep}
+              onPrevStep={prevRealStep}
+              onChooseDestination={() => router.push("/explore")}
+              onCorrectPosition={() => setLost(true)}
+              onHelp={() => setHelp(true)}
+            />
+          ) : nav.simulationStatus === "arrived" && !nav.hasArrived ? (
+            <View testID="arrival-notice" style={styles.mobileBottom} accessibilityRole="alert">
+              <Text accessibilityRole="header" style={styles.mobileBottomTitle}>
+                Você chegou a <Text testID="origin-label">{nav.destinationName}</Text>
+              </Text>
+              <Text testID="location-update" style={styles.mobileBottomMeta}>
+                Confirme a chegada para salvar este local e usá-lo como ponto de partida.
+              </Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cheguei ao destino" style={styles.mobilePrimary} onPress={() => void nav.completeNavigation()}>
+                <Text style={styles.mobilePrimaryText}>Cheguei ao destino</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Novo destino sem confirmar" style={[styles.mobilePrimary, { backgroundColor: colors.surface }]} onPress={() => { nav.clearRoute(); router.push("/explore"); }}>
+                <Text style={[styles.mobilePrimaryText, { color: colors.primaryDark }]}>Novo destino</Text>
+              </TouchableOpacity>
+            </View>
+          ) : nav.hasArrived ? (
+            <View testID="arrival-notice" style={styles.mobileBottom} accessibilityRole="alert">
+              <Text accessibilityRole="header" style={styles.mobileBottomTitle}>
+                Você chegou a <Text testID="origin-label">{nav.originNode?.nome || nav.destinationName}</Text>
+              </Text>
+              <Text testID="location-update" style={styles.mobileBottomMeta}>
+                {nav.floor?.nome} · Posição atualizada. A próxima rota começa daqui.
+              </Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Iniciar outra navegação" style={styles.mobilePrimary} onPress={() => { nav.clearRoute(); router.push("/explore"); }}>
+                <Text style={styles.mobilePrimaryText}>Escolher outro destino</Text>
+              </TouchableOpacity>
+            </View>
+          ) : nav.destinationNodeId && !nav.originNode ? (
+            /* Fluxo: Destino escolhido no Explorar, mas aguardando confirmação de origem */
+            <View style={styles.mobileBottomPending}>
+              <View style={styles.mobileBottomRow}>
+                <View style={styles.pendingDestBadge}>
+                  <WayfindingIcon name="arrive" color={colors.primaryDark} size={22} strokeWidth={2.4} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={styles.pendingDestLabel}>Destino pretendido:</Text>
+                  <Text testID="destination-label" style={styles.mobileBottomTitle} numberOfLines={1}>
+                    {nav.destinationName}
+                  </Text>
+                  <Text style={styles.mobileBottomMeta} numberOfLines={1}>
+                    Defina de onde você vai sair para traçar a rota
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.pendingActionsRow}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Definir onde estou agora"
+                  style={[styles.mobilePrimary, { flex: 1 }]}
+                  onPress={() => setManual(true)}
+                >
+                  <Text style={styles.mobilePrimaryText}>Definir onde estou</Text>
+                  <Text style={styles.mobilePrimaryText}>→</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancelar destino"
+                  style={styles.cancelDestButton}
+                  onPress={() => nav.clearRoute()}
+                >
+                  <Text style={styles.cancelDestText}>Cancelar</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : nav.originNode ? (
+            /* Fluxo: Origem Confirmada com Sucesso ("Você está em...") */
+            <View style={styles.mobileBottomLocated}>
+              <View style={styles.mobileBottomRow}>
+                <View style={styles.originLocatedIconBox}>
+                  <WayfindingIcon name="check" color={colors.success} size={18} strokeWidth={3} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={styles.originLocatedLabel}>Sua localização atual:</Text>
+                  <Text testID="origin-label" style={styles.mobileBottomTitle} numberOfLines={1}>
+                    {nav.originNode.nome}
+                  </Text>
+                  <Text testID="location-update" style={styles.mobileBottomMeta} numberOfLines={1}>
+                    {nav.floor?.nome || "Shopping"} · Posição confirmada
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Alterar minha posição"
+                  style={styles.mobilePin}
+                  onPress={() => setManual(true)}
+                >
+                  <WayfindingIcon name="pin" color={colors.primaryDark} size={20} />
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Explorar lojas e traçar rota"
+                style={styles.mobilePrimary}
+                onPress={() => router.push("/explore")}
+              >
+                <Text style={styles.mobilePrimaryText}>Para onde você quer ir?</Text>
+                <Text style={styles.mobilePrimaryText}>→</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            /* Fluxo Inicial: Sem origem nem destino */
+            <View style={styles.mobileBottom}>
+              <View style={styles.mobileBottomRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text testID="origin-label" style={styles.mobileBottomTitle} numberOfLines={1}>
+                    Onde você está?
+                  </Text>
+                  <Text testID="location-update" style={styles.mobileBottomMeta} numberOfLines={1}>
+                    {nav.floor?.nome || "Shopping"} · Defina a posição para traçar rotas
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Definir minha posição"
+                  style={styles.mobilePin}
+                  onPress={() => setManual(true)}
+                >
+                  <WayfindingIcon name="pin" color={colors.primaryDark} size={20} />
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Explorar lojas e serviços"
+                style={styles.mobilePrimary}
+                onPress={() => router.push("/explore")}
+              >
+                <Text style={styles.mobilePrimaryText}>Explorar destinos</Text>
+                <Text style={styles.mobilePrimaryText}>→</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
-        {activeRoute ? <WazeNavigationPanel navigating={navigating} currentStepIndex={activeStepIndex} onStartNavigation={startNavigation} onStopNavigation={stopNavigation} onNextStep={handleNextStep} onPrevStep={handlePrevStep} onChooseDestination={() => router.push("/explore")} onCorrectPosition={() => setLost(true)} onHelp={() => setHelp(true)} /> : nav.hasArrived ? <View testID="arrival-notice" style={styles.mobileBottom} accessibilityRole="alert">
-          <Text accessibilityRole="header" style={styles.mobileBottomTitle}>Você chegou a <Text testID="origin-label">{nav.originNode?.nome || nav.destinationName}</Text></Text><Text testID="location-update" style={styles.mobileBottomMeta}>{nav.floor?.nome} · Posição atualizada. A próxima rota começa daqui.</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Iniciar outra navegação" style={styles.mobilePrimary} onPress={() => { nav.clearRoute(); router.push("/explore"); }}><Text style={styles.mobilePrimaryText}>Escolher outro destino</Text></TouchableOpacity>
-        </View> : <View style={styles.mobileBottom}>
-          <View style={styles.mobileBottomRow}><View style={{ flex: 1, minWidth: 0 }}><Text testID="origin-label" style={styles.mobileBottomTitle} numberOfLines={1}>{nav.originNode ? nav.originNode.nome : "Onde você está?"}</Text><Text testID="location-update" style={styles.mobileBottomMeta} numberOfLines={1}>{nav.floor?.nome || "Shopping"} · {nav.originNode ? nav.originUpdate?.source === "qr" ? "Posição por QR" : "Posição definida" : "Defina a posição para navegar"}</Text></View><TouchableOpacity accessibilityRole="button" accessibilityLabel={nav.originNode ? "Corrigir minha posição" : "Definir minha posição"} style={styles.mobilePin} onPress={() => setManual(true)}><WayfindingIcon name="pin" color={colors.primaryDark} /></TouchableOpacity></View>
-          <TouchableOpacity accessibilityRole="button" style={styles.mobilePrimary} onPress={() => router.push("/explore")}><Text style={styles.mobilePrimaryText}>Explorar destinos</Text><Text style={styles.mobilePrimaryText}>→</Text></TouchableOpacity>
-        </View>}
-      </View> : split ? <View style={styles.split}>
-        <ScrollView ref={scroll} style={styles.splitSide} contentContainerStyle={styles.splitSideContent} keyboardShouldPersistTaps="handled">{sideContent}</ScrollView>
-        <ScrollView style={styles.splitMap} contentContainerStyle={styles.splitMapContent}>{mapBlock}</ScrollView>
-      </View> : <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {sideContent}{mapBlock}
-      </ScrollView>}
+      ) : split ? (
+        <View style={styles.split}>
+          <ScrollView ref={scroll} style={styles.splitSide} contentContainerStyle={styles.splitSideContent} keyboardShouldPersistTaps="handled">
+            {sideContent}
+          </ScrollView>
+          <ScrollView style={styles.splitMap} contentContainerStyle={styles.splitMapContent}>
+            {mapBlock}
+          </ScrollView>
+        </View>
+      ) : (
+        <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {sideContent}
+          {mapBlock}
+        </ScrollView>
+      )}
+
       <MapHelp visible={help} onClose={() => setHelp(false)} />
+
+      {/* Detalhes de nó de referência com opção explícita de "Estou aqui" */}
       <AccessibleSheet visible={!!reference} title={reference?.nome || "Ponto de referência"} onClose={() => setReference(null)}>
-        <Text style={styles.small}>{reference && TIPO_NO_LABEL[reference.tipo]} · {nav.floors.find((f) => f.id === reference?.piso_id)?.nome}</Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={() => { if (reference) { void nav.setDestinationNode(reference); setReference(null); if (!nav.originNode) setManual(true); } }}><Text style={styles.buttonText}>Traçar rota até este ponto</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={() => setReference(null)}><Text style={styles.controlText}>Fechar detalhes</Text></TouchableOpacity>
+        <Text style={styles.small}>
+          {reference && TIPO_NO_LABEL[reference.tipo]} · {nav.floors.find((f) => f.id === reference?.piso_id)?.nome}
+        </Text>
+        <View style={{ gap: 10, marginTop: 14 }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.button}
+            onPress={() => {
+              if (reference) {
+                void chooseOrigin(reference);
+                setReference(null);
+              }
+            }}
+          >
+            <Text style={styles.buttonText}>Estou aqui (Confirmar onde estou)</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={[styles.button, { backgroundColor: colors.accent }]}
+            onPress={() => {
+              if (reference) {
+                void nav.setDestinationNode(reference);
+                setReference(null);
+                if (!nav.originNode) setManual(true);
+              }
+            }}
+          >
+            <Text style={[styles.buttonText, { color: colors.primaryDark }]}>Traçar rota até este ponto</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={() => setReference(null)}>
+            <Text style={styles.controlText}>Fechar detalhes</Text>
+          </TouchableOpacity>
+        </View>
       </AccessibleSheet>
+
       <PoiDetails poi={poi} onClose={() => setPoi(null)} onNavigate={(p) => void navigateTo(p)} />
       <OrientationPicker visible={manual || lost} lost={lost} onClose={() => { setManual(false); setLost(false); }} onLocate={locate} />
       <SavedPlacesSheet visible={savedOpen} onClose={() => setSavedOpen(false)} />
@@ -349,26 +602,36 @@ const styles = StyleSheet.create({
   splitSideContent: { padding: 24, gap: 14, paddingBottom: 40 },
   splitMap: { flex: 1 },
   splitMapContent: { padding: 24, gap: 12 },
-  mobileJourney: { flex: 1, backgroundColor: "#e6eeec" },
-  mobileTop: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 5 },
-  mobileSearchRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 },
-  mobileSearch: { flex: 1, minWidth: 0, minHeight: 54, marginTop: 10, borderRadius: 28, flexDirection: "row", gap: 10, alignItems: "center", paddingHorizontal: 16, backgroundColor: colors.surface, shadowColor: "#102234", shadowOpacity: .18, shadowRadius: 9, elevation: 6 },
-  mobileSearchText: { flex: 1, color: colors.text, fontSize: 16, fontWeight: "700" },
-  mobileHelp: { width: 48, height: 48, marginTop: 10, borderRadius: 24, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", shadowColor: "#102234", shadowOpacity: .14, shadowRadius: 7, elevation: 5 },
+  mobileJourney: { flex: 1, flexDirection: "column", backgroundColor: "#e6eeec" },
+  mobileTop: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 100 },
+  mobileSearchRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingTop: 10 },
+  mobileHelp: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.borderLight, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   mobileError: { position: "absolute", bottom: 14, left: 12, right: 12, zIndex: 6, backgroundColor: "#fff", padding: 10, borderRadius: 12 },
-  mobileBottom: { backgroundColor: "#fff", paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, gap: 8, borderTopWidth: 1, borderTopColor: "#dfe5e9" },
+  mobileBottom: { backgroundColor: "#fff", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10, borderTopWidth: 1, borderTopColor: "#dfe5e9" },
+  mobileBottomLocated: { backgroundColor: colors.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10, borderTopWidth: 2, borderTopColor: colors.success },
+  mobileBottomPending: { backgroundColor: colors.sunSoft, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 10, borderTopWidth: 2, borderTopColor: colors.accent },
   mobileBottomRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   mobileBottomTitle: { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: "800" },
-  mobileBottomMeta: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  mobileBottomMeta: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
+  originLocatedIconBox: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.successSoft, alignItems: "center", justifyContent: "center" },
+  originLocatedLabel: { fontSize: 11, fontWeight: "800", color: colors.success, textTransform: "uppercase", letterSpacing: 0.5 },
+  pendingDestBadge: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
+  pendingDestLabel: { fontSize: 11, fontWeight: "800", color: colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5 },
+  pendingActionsRow: { flexDirection: "row", gap: 8 },
+  cancelDestButton: { minHeight: 48, borderRadius: 15, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border },
+  cancelDestText: { color: colors.textMuted, fontSize: 14, fontWeight: "600" },
   mobilePin: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: colors.primarySoft },
-  mobilePrimary: { minHeight: 48, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 17, backgroundColor: colors.primary },
+  mobilePrimary: { minHeight: 48, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, backgroundColor: colors.primary },
   mobilePrimaryText: { color: "#fff", fontSize: 16, fontWeight: "800" },
-  mobileMap: { flex: 1, minHeight: 100, overflow: "hidden" },
-  topLine: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  mobileMap: { flex: 1, minHeight: 200, overflow: "hidden" },
+  topLine: { flexDirection: "row", alignItems: "flex-start", gap: 8, zIndex: 100 },
   iconButton: { minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   content: { padding: 16, gap: 12, paddingBottom: 24, width: "100%", maxWidth: 1120, alignSelf: "center" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   position: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
+  desktopPendingCard: { backgroundColor: colors.sunSoft, borderWidth: 1.5, borderColor: colors.accent, borderRadius: 14, padding: 16, gap: 10, marginVertical: 6 },
+  pendingIconBox: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
+  pendingCardLabel: { fontSize: 12, fontWeight: "800", color: colors.primaryDark, textTransform: "uppercase" },
   eyebrow: { fontSize: 10, letterSpacing: 1.2, fontWeight: "600", color: colors.textMuted },
   controlText: { color: colors.text, fontSize: 14, fontWeight: "500" },
   accessibility: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 8 },
@@ -384,10 +647,10 @@ const styles = StyleSheet.create({
   stepNumber: { minWidth: 28, height: 28, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center", borderRadius: 4 },
   stepNumberText: { fontSize: 12, fontWeight: "600", color: colors.primary },
   stepText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 22 },
-  location: { fontSize: 16, fontWeight: "600", color: colors.text },
+  location: { fontSize: 16, fontWeight: "700", color: colors.text },
   small: { fontSize: 13, lineHeight: 20, color: colors.textMuted },
-  button: { backgroundColor: colors.primary, padding: 12, borderRadius: 6, minHeight: 44, justifyContent: "center" },
-  buttonText: { color: "white", fontWeight: "600" },
+  button: { backgroundColor: colors.primary, padding: 14, borderRadius: 10, minHeight: 48, justifyContent: "center", alignItems: "center" },
+  buttonText: { color: "white", fontWeight: "700", fontSize: 15, textAlign: "center" },
   chip: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderLight, borderRadius: 12, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
   card: { backgroundColor: colors.surface, borderRadius: 8, padding: 18, gap: 12, borderWidth: 1, borderColor: colors.border },

@@ -5,7 +5,7 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import type { SceneMapProps } from "./SceneMap.types";
 import type { Scene, SceneFloor } from "../types/scene";
 import { sceneHeadingDirection, sceneTransform } from "./sceneTransform";
-import type { MapOrientation } from "./navigationOrientation";
+import { stepPositionForIndex, type MapOrientation } from "./navigationOrientation";
 
 /** Distâncias padrão da câmera: atrás (no sentido oposto ao percurso) e acima. */
 const CAMERA_BACK = 45, CAMERA_UP = 60;
@@ -21,7 +21,6 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
   const baseZoom = useRef(1);
   const lastFloor = useRef<number>();
   const lastLocate = useRef(0);
-  const lastOrientation = useRef<MapOrientation | null>(null);
   const latest = useRef({ floor, scene, props, onView, size, orientation }); latest.current = { floor, scene, props, onView, size, orientation };
   /** Rumo da planta que fica no topo da tela (0° ou 180°), no plano do modelo. */
   const forward = () => new Vector3(...sceneHeadingDirection(latest.current.floor, latest.current.orientation));
@@ -66,7 +65,7 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
     camera.position.add(center.clone().sub(control.target));
     control.target.copy(center);
     camera.zoom = Math.max(control.minZoom, Math.min(control.maxZoom, zoom ?? fitZoom(points)));
-    camera.updateProjectionMatrix(); control.update(); report();
+    camera.updateProjectionMatrix(); lockAzimuth(control); control.update(); report();
   }
   function followRouteOverview(x: number, y: number) {
     const control = controls.current;
@@ -86,7 +85,7 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
     control.target.copy(target); control.cursor.copy(target);
     camera.up.set(0, 1, 0);
     camera.position.copy(target).addScaledVector(direction, -42).add(new Vector3(0, 64, 0));
-    camera.lookAt(target); control.update(); report();
+    camera.lookAt(target); lockAzimuth(control); control.update(); report();
   }
   useEffect(() => {
     if (!(camera instanceof OrthographicCamera)) return;
@@ -130,35 +129,39 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
     control.minZoom = baseZoom.current * .75; control.maxZoom = baseZoom.current * 8;
     control.maxTargetRadius = Math.max(floor.axis_x[0], -floor.axis_y[2]);
     camera.zoom = Math.max(control.minZoom, Math.min(control.maxZoom, baseZoom.current * (newFloor && props.compact ? 1.75 : ratio)));
-    camera.updateProjectionMatrix(); control.update(); report();
+    camera.updateProjectionMatrix(); lockAzimuth(control); control.update(); report();
   }, [floor.piso_id, size.width, size.height]);
   useEffect(() => {
+    if (!props.navigating || props.activeStepIndex === undefined || props.activeStepIndex < 0) return;
+    if (!(camera instanceof OrthographicCamera)) return;
+    const stepPos = stepPositionForIndex(props.routeNodes, floor.piso_id, props.activeStepIndex);
+    if (!stepPos) return;
+    centerOn([new Vector3(...sceneTransform(floor, stepPos.x, stepPos.y))], Math.max(camera.zoom, baseZoom.current * 2.5));
+  }, [props.navigating, props.activeStepIndex, floor.piso_id]);
+  useEffect(() => {
     if (!props.locateRequest || lastLocate.current === props.locateRequest) return;
-    const position = props.position?.floorId === floor.piso_id ? props.position :
-      scene.anchors.find((a) => a.node_id === props.originNodeId && a.piso_id === floor.piso_id);
+    const stepPos = props.navigating && props.activeStepIndex !== undefined && props.activeStepIndex >= 0
+      ? stepPositionForIndex(props.routeNodes, floor.piso_id, props.activeStepIndex)
+      : null;
+    const position = stepPos ?? (props.position?.floorId === floor.piso_id ? props.position :
+      scene.anchors.find((a) => a.node_id === props.originNodeId && a.piso_id === floor.piso_id));
     if (!position) return;
     const x = "coord_x" in position ? position.coord_x : position.x;
     const y = "coord_y" in position ? position.coord_y : position.y;
-    const zoom = props.position?.source === "simulation" && camera instanceof OrthographicCamera
+    const zoom = !stepPos && props.position?.source === "simulation" && camera instanceof OrthographicCamera
       ? camera.zoom : baseZoom.current * 3;
-    if (props.position?.source === "simulation") followRouteOverview(x, y);
+    if (!stepPos && props.position?.source === "simulation") followRouteOverview(x, y);
     else centerOn([new Vector3(...sceneTransform(floor, x, y))], zoom);
     lastLocate.current = props.locateRequest;
   }, [props.locateRequest, floor.piso_id, props.originNodeId]);
-  // Quando a rota passa a correr para baixo na planta, a câmera precisa girar
-  // 180° em torno do alvo para o percurso continuar vindo de baixo para cima.
-  // Sem este efeito o azimute ficava travado no norte e só o marcador girava.
   useEffect(() => {
+    // Troca 0° ↔ 180°: mantém alvo, distância e inclinação, só inverte o lado da câmera.
     const control = controls.current;
-    if (!control || !(camera instanceof OrthographicCamera) || lastOrientation.current === orientation) return;
-    lastOrientation.current = orientation;
-    const distance = camera.position.distanceTo(control.target);
-    lockAzimuth(control);
-    camera.position.copy(control.target).add(standardOffset(distance || undefined));
-    camera.lookAt(control.target);
-    camera.updateProjectionMatrix();
-    control.update();
-    report();
+    if (!control || !(camera instanceof OrthographicCamera)) return;
+    const offset = camera.position.clone().sub(control.target);
+    const height = offset.y, horizontal = Math.hypot(offset.x, offset.z);
+    camera.position.copy(control.target).add(forward().multiplyScalar(-Math.max(horizontal, .001)).add(new Vector3(0, height, 0)));
+    camera.lookAt(control.target); lockAzimuth(control); control.update(); report();
   }, [orientation]);
   useEffect(() => {
     if (props.following && props.position?.floorId === floor.piso_id && camera instanceof OrthographicCamera) {
@@ -166,8 +169,6 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
       else centerOn([new Vector3(...sceneTransform(floor, props.position.x, props.position.y))], camera.zoom);
     }
   }, [props.following, props.position?.floorId, props.position?.x, props.position?.y, floor.piso_id, orientation]);
-  // Os comandos de vista respeitam a orientação 0°/180° vigente; arrastar com
-  // o botão direito só inclina, nunca gira livremente o mapa.
   useEffect(() => {
     const control = controls.current;
     if (!command || !control || !(camera instanceof OrthographicCamera)) return;
@@ -189,7 +190,7 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
       if (action === "angle" || action === "north") offset.copy(standardOffset(offset.length()));
       camera.position.copy(control.target).add(offset); camera.lookAt(control.target);
     }
-    camera.updateProjectionMatrix(); control.update(); report();
+    camera.updateProjectionMatrix(); lockAzimuth(control); control.update(); report();
   }, [command]);
   return null;
 }

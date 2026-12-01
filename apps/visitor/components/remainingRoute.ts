@@ -7,12 +7,15 @@ export type VisibleRouteEdge = {
   floorId: number;
 };
 
-/** During a simulation, draw only the portion the marker has not traversed. */
-export function remainingRouteEdges(nodes: NoRota[], position?: PositionEstimate | null): VisibleRouteEdge[] {
+/** During a simulation or step-by-step navigation, draw only the portion ahead. */
+export function remainingRouteEdges(nodes: NoRota[], position?: PositionEstimate | null, activeStepIndex?: number): VisibleRouteEdge[] {
   const moving = position?.source === "simulation";
   const currentEdge = moving ? nodes.findIndex((node, index) => node.id === position.fromNodeId && nodes[index + 1]?.id === position.toNodeId) : -1;
   const currentNode = moving && currentEdge < 0 ? nodes.findIndex((node) => node.id === position.fromNodeId) : -1;
-  const firstVisible = currentEdge >= 0 ? currentEdge : currentNode >= 0 ? currentNode : 0;
+  const stepStart = !moving && activeStepIndex !== undefined && activeStepIndex >= 0
+    ? Math.min(activeStepIndex, Math.max(0, nodes.length - 1))
+    : 0;
+  const firstVisible = currentEdge >= 0 ? currentEdge : currentNode >= 0 ? currentNode : stepStart;
   const edges: VisibleRouteEdge[] = [];
   for (let index = firstVisible; index < nodes.length - 1; index++) {
     const from = nodes[index], to = nodes[index + 1];

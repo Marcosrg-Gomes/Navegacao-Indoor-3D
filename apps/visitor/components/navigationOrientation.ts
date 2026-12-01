@@ -9,13 +9,14 @@
  * - a planta/câmera só assume 0° ou 180°; nenhum ângulo intermediário;
  * - curvas laterais nunca giram o mapa; só uma inversão clara do sentido
  *   vertical do percurso à frente troca 0° ↔ 180°;
- * - a seta de navegação aponta sempre para cima na tela.
+ * - a seta acompanha o trecho imediato da rota (vertical ou horizontal),
+ *   alinhada ao percurso no mapa, sem girar a planta nas curvas.
  */
 import type { NoRota } from "../types";
 
 export type MapOrientation = 0 | 180;
 export type PlanPoint = { x: number; y: number };
-export type OrientationPosition = PlanPoint & { floorId: number; fromNodeId?: number; toNodeId?: number; source?: string };
+export type OrientationPosition = PlanPoint & { floorId: number; fromNodeId?: number; toNodeId?: number; source?: string; heading?: number };
 
 export const ALLOWED_ORIENTATIONS: readonly MapOrientation[] = [0, 180];
 /** Trecho do percurso (em coordenadas normalizadas) usado para decidir o sentido. */
@@ -51,15 +52,16 @@ export function snapOrientation(degrees: number): MapOrientation {
 /**
  * Decide a orientação a partir do vetor do percurso à frente.
  * Deslocamentos laterais (curvas) mantêm a orientação anterior.
+ * Só uma inversão clara do sentido vertical do percurso à frente troca 0° ↔ 180°.
  */
 export function orientationForVector(dx: number, dy: number, previous: MapOrientation | null): MapOrientation {
   const length = Math.hypot(dx, dy);
   if (!Number.isFinite(length) || length < 1e-9) return previous ?? 0;
-  const upward = -dy / length; // 1 = para cima na planta, -1 = para baixo
-  if (previous === null) return upward < -ORIENTATION_INITIAL_THRESHOLD ? 180 : 0;
-  if (previous === 0 && upward < -ORIENTATION_FLIP_THRESHOLD) return 180;
-  if (previous === 180 && upward > ORIENTATION_FLIP_THRESHOLD) return 0;
-  return previous;
+  // dy < 0 = indo para cima na planta (rumo 0°); dy > 0 = indo para baixo (rumo 180°).
+  const verticalShare = Math.abs(-dy) / length;
+  const threshold = previous === null ? ORIENTATION_INITIAL_THRESHOLD : ORIENTATION_FLIP_THRESHOLD;
+  if (verticalShare < threshold) return previous ?? 0; // curva lateral: mantém
+  return -dy > 0 ? 0 : 180;
 }
 
 /** Ponto a `distance` do início seguindo o percurso no mesmo piso. */
@@ -103,16 +105,95 @@ export function resolveMapOrientation(routeNodes: NoRota[], floorId: number, pos
 }
 
 /**
- * Rotação do desenho da seta no referencial da planta para que, depois de a
- * planta girar `orientation`, a seta continue apontando para cima na tela.
+ * Rumo do próximo passo da rota (0° = topo da planta, 90° = direita).
+ * A seta acompanha o trecho imediato (vertical ou horizontal); o mapa só
+ * alterna 0°/180° pelo percurso à frente.
  */
-export function markerPlanRotation(orientation: MapOrientation): MapOrientation {
-  return orientation;
+export function upcomingRouteHeading(
+  routeNodes: NoRota[],
+  floorId: number,
+  position?: OrientationPosition | null
+): number | null {
+  const path = upcomingFloorPath(routeNodes, floorId, position);
+  if (path.length < 2) return null;
+  const from = path[0];
+  let next = 1;
+  while (next < path.length && Math.hypot(path[next].x - from.x, path[next].y - from.y) < 1e-9) next++;
+  if (next >= path.length) return null;
+  return bearingBetween(from, path[next]);
 }
 
-/** Rotação final da seta na tela (desenho + planta): sempre 0°, isto é, para cima. */
-export function markerScreenRotation(orientation: MapOrientation): number {
-  return normalizeDegrees(markerPlanRotation(orientation) + orientation);
+/**
+ * Rumo da seta de posição: segue o trecho imediato da rota, mantendo a seta
+ * vertical ou horizontal conforme o corredor. Sem rota, usa o rumo do
+ * deslocamento e, na falta dele, aponta para o topo.
+ */
+export function markerHeading(
+  routeNodes: NoRota[],
+  floorId: number | undefined,
+  position?: OrientationPosition | null
+): number {
+  if (floorId !== undefined) {
+    const heading = upcomingRouteHeading(routeNodes, floorId, position);
+    if (heading !== null) return heading;
+  }
+  return normalizeDegrees(position?.heading ?? 0);
+}
+
+/**
+ * Rumo do trecho da rota baseado no índice do passo ativo (navegação real).
+ * Encontra o segmento correspondente ao passo no piso atual; se o passo for
+ * troca de piso ou chegada, mantém o segmento mais próximo no piso exibido.
+ */
+export function headingFromStepIndex(
+  routeNodes: NoRota[],
+  floorId: number,
+  stepIndex: number
+): number {
+  if (routeNodes.length < 2) return 0;
+  const safeIndex = Math.min(Math.max(0, stepIndex), routeNodes.length - 2);
+  const directFrom = routeNodes[safeIndex];
+  const directTo = routeNodes[safeIndex + 1];
+  if (
+    directFrom.piso_id === floorId &&
+    directTo.piso_id === floorId &&
+    Math.hypot(directTo.coord_x - directFrom.coord_x, directTo.coord_y - directFrom.coord_y) >= 1e-9
+  ) {
+    return bearingBetween(
+      { x: directFrom.coord_x, y: directFrom.coord_y },
+      { x: directTo.coord_x, y: directTo.coord_y }
+    );
+  }
+  const floorSegments: { index: number; from: PlanPoint; to: PlanPoint }[] = [];
+  for (let i = 0; i < routeNodes.length - 1; i++) {
+    const a = routeNodes[i];
+    const b = routeNodes[i + 1];
+    if (a.piso_id === floorId && b.piso_id === floorId && Math.hypot(b.coord_x - a.coord_x, b.coord_y - a.coord_y) >= 1e-9) {
+      floorSegments.push({ index: i, from: { x: a.coord_x, y: a.coord_y }, to: { x: b.coord_x, y: b.coord_y } });
+    }
+  }
+  if (!floorSegments.length) return 0;
+  let chosen = floorSegments[0];
+  for (const seg of floorSegments) {
+    if (seg.index <= safeIndex) chosen = seg;
+  }
+  return bearingBetween(chosen.from, chosen.to);
+}
+
+/**
+ * Posição do marcador de navegação real para o passo ativo no piso exibido.
+ * Permite que a seta avance passo a passo sem alterar a origem confirmada por QR.
+ */
+export function stepPositionForIndex(
+  routeNodes: NoRota[],
+  floorId: number,
+  stepIndex: number
+): { floorId: number; x: number; y: number } | null {
+  if (!routeNodes.length) return null;
+  const safeIndex = Math.min(Math.max(0, stepIndex), routeNodes.length - 1);
+  const node = routeNodes[safeIndex];
+  if (node.piso_id !== floorId) return null;
+  return { floorId: node.piso_id, x: node.coord_x, y: node.coord_y };
 }
 
 /** Rotação visual de um ponto da planta (em graus, sentido horário na tela). */

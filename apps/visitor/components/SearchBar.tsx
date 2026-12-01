@@ -1,127 +1,93 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Text, TextInput } from "@/components/AppText";
-import { listPois } from "@/services/api";
-import {
-  getStatusOperacional,
-  STATUS_OPERACIONAL_LABEL,
-  type Loja,
-} from "@/types";
+import React from "react";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { TextInput } from "@/components/AppText";
+import { useNavigation } from "@/context/NavigationContext";
+import type { Loja, No } from "@/types";
 import { colors } from "@/constants/colors";
 import { WayfindingIcon } from "./WayfindingIcon";
+import { SearchResultList } from "./SearchResultList";
+import { usePlaceSearch, type PlaceSearchItem } from "@/hooks/usePlaceSearch";
 
 type SearchBarProps = {
-  /** Chamado quando o usuário seleciona um POI da lista de sugestões. */
+  /** Chamado quando o usuário seleciona uma loja da lista de sugestões. */
   onSelect: (loja: Loja) => void | Promise<void>;
+  /** Chamado quando o usuário seleciona uma entrada/saída (nó sem Loja). */
+  onSelectNode?: (node: No) => void | Promise<void>;
   /** Limita resultados ao shopping da origem, conforme RN04. */
   shoppingId?: number;
   placeholder?: string;
+  actionLabel?: string;
+  containerStyle?: any;
+  inputContainerStyle?: any;
+  /** Resultados inline (sem lista suspensa), usados pelo seletor de origem. */
+  inline?: boolean;
+  /** Mostra entradas/saídas cadastradas quando a busca está vazia. */
+  showEntriesWhenEmpty?: boolean;
+  /** Distâncias de percurso (nó → metros) exibidas em cada resultado. */
+  distances?: Record<string, number> | null;
+  accessibilityLabel?: string;
+  emptyText?: string;
 };
 
 /**
- * Busca incremental por POIs e categorias, com debounce e proteção contra
- * respostas fora de ordem. A API fornece a correspondência parcial.
+ * Busca incremental por lojas, entradas e categorias, com debounce e proteção
+ * contra respostas fora de ordem. Mesma lógica e apresentação do Explorar e
+ * do seletor de origem.
  */
 export function SearchBar({
   onSelect,
+  onSelectNode,
   shoppingId,
-  placeholder = "Buscar loja ou serviço",
+  placeholder = "Para onde você vai?",
+  actionLabel = "Ir",
+  containerStyle,
+  inputContainerStyle,
+  inline = false,
+  showEntriesWhenEmpty = false,
+  distances,
+  accessibilityLabel = "Buscar destinos",
+  emptyText,
 }: SearchBarProps) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Loja[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [showResults, setShowResults] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const requestIdRef = useRef(0);
-  const selectionRef = useRef<string | null>(null);
+  const nav = useNavigation();
+  const { query, setQuery, results, entryItems, loading, error, open, retry, clear, markSelected } =
+    usePlaceSearch({ shoppingId });
 
-  const search = useCallback(
-    async (text: string) => {
-      const trimmed = text.trim();
-      if (selectionRef.current === text) return;
-      if (trimmed.length < 2) {
-        setLoading(false);
-        setResults([]);
-        setShowResults(false);
-        setError(null);
-        return;
-      }
+  const showEntries = showEntriesWhenEmpty && !query.trim() && entryItems.length > 0;
+  const items = open ? results : showEntries ? entryItems : [];
+  const visible = inline ? open || showEntries : open;
 
-      const requestId = ++requestIdRef.current;
-      setLoading(true);
-      setError(null);
-      setShowResults(true);
-      try {
-        const data = await listPois({
-          q: trimmed,
-          ...(shoppingId !== undefined ? { shopping_id: shoppingId } : {}),
-        });
-        if (requestId !== requestIdRef.current) return;
-        setResults(data);
-      } catch (err) {
-        if (requestId !== requestIdRef.current) return;
-        setResults([]);
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Não foi possível buscar destinos."
-        );
-      } finally {
-        if (requestId === requestIdRef.current) setLoading(false);
-      }
-    },
-    [shoppingId]
-  );
-
-  useEffect(() => {
-    requestIdRef.current += 1;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      void search(query);
-    }, 300);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [query, search]);
-
-  const handleSelect = async (loja: Loja) => {
-    selectionRef.current = loja.nome;
-    requestIdRef.current += 1;
-    setLoading(false);
-    setQuery(loja.nome);
-    setShowResults(false);
-    await onSelect(loja);
-  };
-
-  const clearSearch = () => {
-    selectionRef.current = null;
-    requestIdRef.current += 1;
-    setQuery("");
-    setResults([]);
-    setShowResults(false);
-    setError(null);
-    setLoading(false);
+  const handleSelect = async (item: PlaceSearchItem) => {
+    markSelected(item);
+    if (item.kind === "loja") {
+      await onSelect(item.loja);
+    } else if (onSelectNode) {
+      await onSelectNode(item.node);
+    } else {
+      await nav.setDestinationNode(item.node);
+    }
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.inputContainer}>
-        <View style={{ marginRight: 8 }}><WayfindingIcon name="search" size={20} color={colors.textMuted} /></View>
+    <View style={[styles.container, inline && styles.containerInline, containerStyle]}>
+      <View style={[styles.inputContainer, inputContainerStyle]}>
+        <View style={{ marginRight: 8 }}>
+          <WayfindingIcon name="search" size={20} color={colors.textMuted} />
+        </View>
         <TextInput
           style={styles.input}
           value={query}
-          onChangeText={(value) => { selectionRef.current = null; setQuery(value); }}
+          onChangeText={setQuery}
           placeholder={placeholder}
           placeholderTextColor={colors.textMuted}
           returnKeyType="search"
+          autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="Buscar destinos"
-          accessibilityHint="Digite pelo menos duas letras para ver sugestões"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint="Digite uma ou mais letras para ver sugestões de lojas ou entradas"
         />
         {query.length > 0 && (
           <TouchableOpacity
-            onPress={clearSearch}
+            onPress={clear}
             style={styles.touchTarget}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
@@ -132,86 +98,26 @@ export function SearchBar({
         )}
       </View>
 
-      {loading && (
-        <View style={styles.loadingBar} accessibilityLabel="Buscando destinos">
-          <ActivityIndicator size="small" color={colors.primary} />
-        </View>
-      )}
-
-      {showResults && (
-        <View style={styles.resultsContainer}>
-          {error ? (
-            <View style={styles.feedback}>
-              <Text style={styles.errorText}>{error}</Text>
-              <TouchableOpacity
-                onPress={() => void search(query)}
-                style={styles.touchTarget}
-                accessibilityRole="button"
-                accessibilityLabel="Tentar buscar novamente"
-              >
-                <Text style={styles.retryText}>Tentar novamente</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <FlatList
-              data={results}
-              keyExtractor={(item) => String(item.id)}
-              keyboardShouldPersistTaps="handled"
-              style={styles.resultsList}
-              ListEmptyComponent={
-                !loading ? (
-                  <Text style={styles.emptyText}>
-                    Nenhum destino encontrado para “{query.trim()}”.
-                  </Text>
-                ) : null
-              }
-              renderItem={({ item }) => {
-                const status = getStatusOperacional(item);
-                return (
-                  <TouchableOpacity
-                    style={styles.resultItem}
-                    onPress={() => void handleSelect(item)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.nome}, ${STATUS_OPERACIONAL_LABEL[status]}`}
-                    accessibilityHint="Seleciona este destino para calcular a rota"
-                  >
-                    <View style={styles.resultRow}>
-                      <Text style={styles.resultName}>
-                        {item.nome}
-                      </Text>
-                      {status !== "aberto" && (
-                        <View
-                          style={[
-                            styles.unavailableBadge,
-                            status === "manutencao"
-                              ? styles.maintenanceBadge
-                              : styles.closedBadge,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.unavailableText,
-                              status === "manutencao"
-                                ? styles.maintenanceText
-                                : styles.closedText,
-                            ]}
-                          >
-                            {STATUS_OPERACIONAL_LABEL[status]}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                    {item.categoria_nome && (
-                      <Text style={styles.resultCategory}>
-                        {item.categoria_nome}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          )}
+      {visible && (
+        <View style={inline ? styles.inlineResults : styles.resultsContainer}>
+          <SearchResultList
+            items={items}
+            query={query}
+            loading={loading}
+            error={error}
+            onRetry={retry}
+            onSelect={(item) => void handleSelect(item)}
+            actionLabel={actionLabel}
+            distances={distances}
+            emptyText={emptyText}
+            scroll
+            maxHeight={inline ? 280 : 300}
+            accessibilityHint={
+              inline
+                ? "Confirma este local como seu ponto de partida"
+                : "Seleciona este destino para calcular a rota"
+            }
+          />
         </View>
       )}
     </View>
@@ -220,105 +126,60 @@ export function SearchBar({
 
 const styles = StyleSheet.create({
   container: {
-    zIndex: 10,
+    zIndex: 999,
+    position: "relative",
+  },
+  containerInline: {
+    zIndex: 1,
   },
   inputContainer: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.surface,
-    borderRadius: 10,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    minHeight: 56,
+    minHeight: 52,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderLight,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   touchTarget: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   input: {
     flex: 1,
-    fontSize: 17,
+    fontSize: 16,
     color: colors.text,
     paddingVertical: 10,
-  },
-  loadingBar: {
-    minHeight: 28,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 2,
+    ...(typeof document !== "undefined" ? ({ outlineStyle: "none" } as any) : {}),
   },
   resultsContainer: {
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    marginTop: 4,
-    maxHeight: 220,
+    position: "absolute",
+    top: "100%",
+    left: 0,
+    right: 0,
+    marginTop: 6,
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    maxHeight: 300,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderLight,
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+    zIndex: 9999,
+    overflow: "hidden",
   },
-  resultsList: {
-    borderRadius: 2,
-  },
-  resultItem: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  resultRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  resultName: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: colors.text,
-    flex: 1,
-  },
-  resultCategory: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  unavailableBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginLeft: 8,
-  },
-  closedBadge: {
-    backgroundColor: colors.danger + "20",
-  },
-  maintenanceBadge: {
-    backgroundColor: colors.warning + "24",
-  },
-  unavailableText: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  closedText: {
-    color: colors.danger,
-  },
-  maintenanceText: {
-    color: "#a16207",
-  },
-  feedback: {
-    padding: 16,
-    gap: 8,
-  },
-  errorText: {
-    color: colors.danger,
-    fontSize: 13,
-    textAlign: "center",
-  },
-  retryText: {
-    color: colors.primary,
-    fontSize: 13,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  emptyText: {
-    padding: 16,
-    color: colors.textMuted,
-    fontSize: 13,
-    textAlign: "center",
+  inlineResults: {
+    marginTop: 8,
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    overflow: "hidden",
   },
 });

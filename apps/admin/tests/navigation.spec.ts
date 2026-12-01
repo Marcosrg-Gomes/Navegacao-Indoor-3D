@@ -24,7 +24,7 @@ test("Destino inexistente não quebra o fluxo", async ({ page }) => {
   await page.goto(visitorQrUrl("MINI-ENTRADA-PRINCIPAL"), { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2000);
   await expect(page.getByTestId("origin-label")).toContainText(/entrada principal/i);
-  await page.getByRole("button", { name: "Pesquisar destinos" }).click();
+  await page.getByRole("tab", { name: /Explorar/ }).click();
   await page.getByLabel("Buscar no Explorar").fill("ZZZ_NAO_EXISTE");
   await expect(page.getByTestId("origin-label")).toContainText(/entrada principal/i);
 });
@@ -36,9 +36,12 @@ test("Acessibilidade: rota sem escadas com mudança de pavimento", async ({ page
   await expect(page.getByTestId("origin-label")).toContainText(/entrada principal/i);
   await page.getByRole("tab", { name: /Explorar/ }).click();
   await page.waitForTimeout(2000);
+  await page.getByRole("button", { name: "Filtrar e ordenar", exact: true }).click();
+  await page.getByRole("button", { name: "Com rota sem escadas", exact: true }).click();
+  await page.keyboard.press("Escape");
   await page.getByLabel("Buscar no Explorar").fill("banheiro");
   const routeResponse = page.waitForResponse((r) => r.url().endsWith("/api/routes") && r.request().method() === "POST");
-  await page.getByRole("button", { name: /mezanino.*aberto/i }).first().click();
+  await page.getByRole("button", { name: /^Ir para .*mezanino/i }).first().click();
   const route = await (await routeResponse).json();
   expect(route.sucesso).toBeTruthy();
   expect(route.nos.some((n: { tipo: string }) => n.tipo === "elevador")).toBeTruthy();

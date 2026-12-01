@@ -57,12 +57,12 @@ test("Câmera 2D acompanha a seta abaixo do centro sem girar nas curvas", () => 
     expect(view.rotation).toBe(0);
     expect(view.zoom).toBe(2.5);
     expect(view.x).toBeCloseTo(0);
-    // Sem nextTurn, o deslocamento fixo posiciona a seta a 60% da altura.
-    expect(bounds.height / 2 + view.y).toBeCloseTo(bounds.height * .6, 6);
+    // Sem nextTurn, o deslocamento fixo posiciona a seta a 66% da altura (offsetY = 16% do bounds).
+    expect(bounds.height / 2 + view.y).toBeCloseTo(bounds.height * 0.66, 6);
   }
   const flipped = followPosition({ ...INITIAL_VIEW, zoom: 2.5, rotation: 180 }, { x: .5, y: .5, heading: 90 }, bounds);
   expect(flipped.rotation).toBe(180);
-  expect(bounds.height / 2 + flipped.y).toBeCloseTo(bounds.height * .6, 6);
+  expect(bounds.height / 2 + flipped.y).toBeCloseTo(bounds.height * 0.66, 6);
   const thinFloor = { width: 390, height: 400, mapWidth: 150, mapHeight: 300 };
   const nearby = nearbyView(thinFloor, { x: .5, y: .1 });
   expect(nearby.zoom).toBeGreaterThan(2);

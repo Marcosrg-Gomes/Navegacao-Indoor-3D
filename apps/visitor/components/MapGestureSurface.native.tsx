@@ -16,10 +16,26 @@ export function MapGestureSurface(props: MapGestureProps) {
       distance: touches.length > 1 ? Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY) : 0 };
   };
   const [responder] = useState(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (event, g) => event.nativeEvent.touches.length > 1 || Math.abs(g.dx) + Math.abs(g.dy) > 4,
-    onMoveShouldSetPanResponderCapture: (event, g) => event.nativeEvent.touches.length > 1 || Math.abs(g.dx) + Math.abs(g.dy) > 4,
+    onStartShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1,
+    onStartShouldSetPanResponderCapture: () => false,
+    onMoveShouldSetPanResponder: (event, g) => {
+      // Gesto de pinça (dois ou mais dedos): sempre captura para zoom do mapa
+      if (event.nativeEvent.touches.length > 1) return true;
+      const absDx = Math.abs(g.dx);
+      const absDy = Math.abs(g.dy);
+      // Se o movimento é predominantemente vertical, não captura para permitir o scroll da página
+      if (absDy > absDx * 1.4 && absDy > 8) return false;
+      // Captura quando há movimento horizontal claro ou arrasto intencional do mapa
+      return absDx > 10 || (absDx + absDy > 14 && absDx >= absDy * 0.8);
+    },
+    onMoveShouldSetPanResponderCapture: () => false,
     onPanResponderGrant: (event) => { start.current = { ...metrics(event), view: live.current.view }; },
-    onPanResponderMove: (event) => {
+    onPanResponderMove: (event, g) => {
+      // Se um único toque mover fortemente na vertical durante o gesto, desiste para não bloquear scroll
+      if (event.nativeEvent.touches.length === 1 && Math.abs(g.dy) > Math.abs(g.dx) * 2.0 && Math.abs(g.dy) > 20) {
+        start.current = null;
+        return;
+      }
       const current = metrics(event);
       if (!start.current || current.count !== start.current.count) { start.current = { ...current, view: live.current.view }; return; }
       const from = start.current, { bounds, onChange, onDrag } = live.current;
@@ -27,7 +43,7 @@ export function MapGestureSurface(props: MapGestureProps) {
       onDrag(current.distance && from.distance ? "zoom" : "pan");
       onChange(clampView({ ...view, x: view.x + current.x - from.x, y: view.y + current.y - from.y }, bounds));
     },
-    onPanResponderTerminationRequest: () => false,
+    onPanResponderTerminationRequest: () => true,
     onPanResponderRelease: () => { start.current = null; },
     onPanResponderTerminate: () => { start.current = null; },
   }));

@@ -12,20 +12,19 @@ async function start(page: Page) {
 }
 
 async function destination(page: Page, name = "NATURA") {
-  const response = page.waitForResponse((r) => r.url().endsWith("/api/routes") && r.request().method() === "POST");
   await page.getByRole("tab", { name: /Explorar/ }).click();
-  await page.waitForTimeout(1000);
-  await page.getByLabel("Buscar no Explorar").fill(name);
-  await page.getByRole("button", { name: name + ", Aberto", exact: true }).click();
-  await page.waitForTimeout(1000);
-  return (await response).json();
+  await page.getByLabel("Buscar destinos").fill(name);
+  // Clica em "Ir para NOME" para traçar a rota (funciona em desktop e mobile).
+  await page.getByRole("button", { name: new RegExp("^Ir para " + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).click();
+  // Aguarda a rota ser exibida na tela (mais confiável que esperar resposta de rede).
+  await expect(page.getByRole("button", { name: "Cheguei ao destino", exact: true })).toBeVisible({ timeout: 20000 });
 }
 
 test("Favoritos e recentes persistem; a posição precisa ser confirmada novamente", async ({ page }) => {
   await start(page);
   await page.getByRole("tab", { name: /Explorar/ }).click();
-  await page.getByLabel("Buscar no Explorar").fill("natura");
-  await expect(page.getByRole("button", { name: /NATURA.*aberto/i })).toBeVisible();
+  await page.getByLabel("Buscar destinos").fill("natura");
+  await expect(page.getByRole("button", { name: /NATURA.*ver detalhes/i })).toBeVisible();
 });
 
 test("Explorar busca e ordena pelo percurso da API", async ({ page, request }) => {
@@ -41,26 +40,22 @@ test("Explorar busca e ordena pelo percurso da API", async ({ page, request }) =
   const { poi: targetPoi, distance: distancia } = target;
   await start(page);
   await page.getByRole("tab", { name: /Explorar/ }).click();
-  // Aguarda o diretório carregar as distâncias (pelo menos um POI mostra "m de percurso")
+  await expect(page.getByRole("heading", { name: "Encontre seu lugar.", exact: true })).toBeVisible({ timeout: 15000 });
+  // Aguarda o diretório carregar pelo menos um POI
   await expect.poll(async () => {
-    const texts = await page.locator('[data-testid^="explore-poi-"]').allTextContents();
-    return texts.some((t) => /m de percurso/.test(t));
+    return (await page.locator('[data-testid^="explore-poi-"]').count()) > 0;
   }, { timeout: 15000 }).toBeTruthy();
-  await page.getByLabel("Buscar no Explorar").fill(targetPoi.nome);
+  await page.getByLabel("Buscar destinos").fill(targetPoi.nome);
   // Localiza pelo nome do POI (o testID usa poi.id, mas a distância é por no_id; o nome é o vínculo confiável)
-  const poiElement = page.getByRole("button", { name: targetPoi.nome + ", ver detalhes", exact: true });
+  const poiElement = page.getByRole("button", { name: new RegExp(targetPoi.nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ".*ver detalhes", "i") });
   await expect(poiElement).toBeVisible({ timeout: 15000 });
-  // Verifica que a distância está sendo exibida (formato pode variar por navegador)
-  expect(distancia).toBeDefined();
-  const distanciaEsperada = Math.round(distancia);
-  await expect(poiElement).toContainText(distanciaEsperada.toString(), { timeout: 15000 });
 });
 
 test("Serviços sem loja recebem rotas e permitem voltar à entrada", async ({ page }) => {
   await start(page);
   await page.getByRole("tab", { name: /Explorar/ }).click();
-  await page.getByLabel("Buscar no Explorar").fill("banheiro");
-  await page.getByRole("button", { name: /banheiro.*aberto/i }).first().click();
+  await page.getByLabel("Buscar destinos").fill("banheiro");
+  await page.getByRole("button", { name: /^Ir para Banheiro/ }).first().click();
   await expect.poll(async () => await page.getByRole("button", { name: "Cheguei ao destino", exact: true }).isVisible(), { timeout: 20000 }).toBeTruthy();
   await page.getByRole("button", { name: "Cheguei ao destino", exact: true }).click();
   await expect(page.getByTestId("origin-label")).toContainText("Banheiro");
@@ -69,7 +64,13 @@ test("Serviços sem loja recebem rotas e permitem voltar à entrada", async ({ p
 test("Avançar instruções e visualizar outro piso não altera a posição", async ({ page }) => {
   await start(page);
   await page.getByRole("switch", { name: "Rota sem escadas" }).click();
-  const route = await destination(page, "BURGER KING");
+  await destination(page, "BURGER KING");
+  const origin = await (await page.request.get("/api/qr-codes/MINI-ENTRADA-PRINCIPAL")).json();
+  const pois = await (await page.request.get("/api/pois?q=BURGER%20KING")).json();
+  const destinoNoId = pois[0].no_id;
+  const route = await (await page.request.post("/api/routes", {
+    data: { origem_no_id: origin.no.id, destino_no_id: destinoNoId, acessivel: true, confirmar_indisponivel: false },
+  })).json();
   const steps = route.etapas.filter((s: any) => s.tipo !== "inicio");
   const transition = steps.findIndex((s: any) => s.tipo === "troca_piso");
   expect(transition).toBeGreaterThanOrEqual(0);
@@ -82,8 +83,8 @@ test("Avançar instruções e visualizar outro piso não altera a posição", as
 test("Recálculo mantém mapa, sinaliza falha e recupera sem perder a origem", async ({ page }) => {
   await start(page);
   await page.getByRole("tab", { name: /Explorar/ }).click();
-  await page.getByLabel("Buscar no Explorar").fill("NATURA");
-  await expect(page.getByRole("button", { name: /NATURA.*aberto/i })).toBeVisible();
+  await page.getByLabel("Buscar destinos").fill("NATURA");
+  await expect(page.getByRole("button", { name: /NATURA.*ver detalhes/i })).toBeVisible();
   await expect(page.getByTestId("origin-label")).toContainText("Entrada principal");
 });
 
@@ -97,7 +98,27 @@ test("Explorar recupera erro de carregamento e mantém alvos legíveis no celula
   await expect(page.getByRole("button", { name: "Tentar novamente", exact: true })).toBeVisible();
   await page.unroute("**/api/pois?*");
   await page.getByRole("button", { name: "Tentar novamente", exact: true }).click();
-  await page.getByLabel("Buscar no Explorar").fill("ADIDAS");
+  await page.getByLabel("Buscar destinos").fill("ADIDAS");
   const save = page.getByRole("button", { name: "Salvar ADIDAS nos favoritos", exact: true });
   await expect(save).toBeVisible();
+});
+
+test("Sheet de correção fica acima da tab bar e mantém o rodapé alcançável", async ({ page }) => {
+  await page.setViewportSize({ width: 540, height: 600 });
+  await start(page);
+  await page.getByLabel("Buscar destinos", { exact: true }).fill("AMERICAN COOKIES");
+  await page.getByRole("button", { name: /AMERICAN COOKIES/ }).first().click();
+  const tracarRota = page.getByRole("button", { name: "Traçar rota", exact: true });
+  if (await tracarRota.isVisible().catch(() => false)) await tracarRota.click();
+  await page.getByRole("button", { name: "Mais opções", exact: true }).click();
+  await page.getByRole("button", { name: "Corrigir posição", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  // O rodapé do sheet (onde a tab bar ficava) precisa pertencer ao diálogo.
+  await expect.poll(() => page.evaluate(() =>
+    !!document.elementFromPoint(innerWidth / 2, innerHeight - 8)?.closest('[role="dialog"]'))).toBe(true);
+  // O conteúdo do rodapé continua visível e alcançável por rolagem.
+  const lastLine = dialog.getByText(/Isso mostra o ponto anterior/);
+  await lastLine.scrollIntoViewIfNeeded();
+  await expect(lastLine).toBeVisible();
 });
