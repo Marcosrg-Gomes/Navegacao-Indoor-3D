@@ -47,17 +47,9 @@ test("Administrador cadastra um piso navegável, edita e remove seus registros",
     await dialog.getByLabel("Nome do Piso", { exact: false }).fill(floorName);
     const floor = await save("floors", "POST", "Criar Piso");
     await row(floorName).getByRole("button", { name: "Editar", exact: true }).click();
-    // O modal move o foco para o diálogo ao montar. Aguardar esse foco evita
-    // que ele seja roubado no meio do preenchimento (flake no Firefox).
-    await expect(dialog).toBeFocused();
-    const largura = dialog.getByLabel("Largura Real (metros)", { exact: false });
-    const altura = dialog.getByLabel("Altura Real (metros)", { exact: false });
-    const plantaUrl = dialog.getByLabel("URL da Imagem da Planta Baixa", { exact: false });
-    await largura.fill("100");
-    await altura.fill("60");
-    await plantaUrl.fill("/static/plantas/demo.svg");
-    // A prévia só existe depois que o React confirma o estado do formulário.
-    await expect(dialog.getByAltText("Prévia da planta")).toBeVisible();
+    await dialog.getByLabel("Largura Real (metros)", { exact: false }).fill("100");
+    await dialog.getByLabel("Altura Real (metros)", { exact: false }).fill("60");
+    await dialog.getByLabel("URL da Imagem da Planta Baixa", { exact: false }).fill("/static/plantas/demo.svg");
     expect((await save(`floors/${floor.id}`, "PUT", "Salvar Alterações")).imagem_planta_url).toBe("/static/plantas/demo.svg");
 
     await page.goto(`/admin/nos?piso=${floor.id}`);

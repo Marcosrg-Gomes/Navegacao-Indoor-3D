@@ -100,11 +100,7 @@ export function SceneMap(props: SceneMapProps) {
     {hasUsed3d && scene && !failure && <View style={{ display: show3d ? "flex" : "none" }}><SceneBoundary key={`${props.shoppingId}-${attempt}`} onError={setFailure}>
       <Suspense fallback={null}><SceneCanvas {...props} scene={scene} onReady={() => setReady(true)} onProgress={setProgress} onError={setFailure} /></Suspense>
     </SceneBoundary></View>}
-    <View style={{ display: !show3d || !ready ? "flex" : "none" }}>
-      {React.isValidElement<{ activeStepIndex?: number; navigating?: boolean }>(props.fallback)
-        ? React.cloneElement(props.fallback, { activeStepIndex: props.activeStepIndex, navigating: props.navigating })
-        : props.fallback}
-    </View>
+    <View style={{ display: !show3d || !ready ? "flex" : "none" }}>{props.fallback}</View>
   </View>;
 }
 
@@ -116,10 +112,8 @@ const segment = StyleSheet.create({
   textSelected: { color: colors.textOnPrimary, fontWeight: "700" },
   // Pílula compacta: três alvos curtos cabem em qualquer celular e não colidem
   // com o seletor de piso, o banner de manobra ou os controles de zoom.
-  // gap: 6 garante espaçamento mínimo de 24px entre alvos adjacentes (WCAG target-offset).
-  compactTrack: { position: "absolute", right: 12, flexDirection: "row", gap: 6, padding: 4, borderRadius: 999, zIndex: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderLight, shadowColor: "#0b1f1b", shadowOpacity: .16, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 5 },
-  // minWidth: 44 garante que o alvo clicável tenha pelo menos 24px (WCAG target-size).
-  compactItem: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  compactTrack: { position: "absolute", right: 12, flexDirection: "row", gap: 3, padding: 4, borderRadius: 999, zIndex: 4, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderLight, shadowColor: "#0b1f1b", shadowOpacity: .16, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 5 },
+  compactItem: { minHeight: 36, paddingHorizontal: 11, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   compactText: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
   notice: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 12, backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: "#f1dca4" },
   noticeText: { color: colors.text, fontSize: 14, lineHeight: 20 },

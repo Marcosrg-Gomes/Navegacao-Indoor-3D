@@ -11,17 +11,16 @@ test("RNF03: cinco visitantes simultâneos carregam mapa e calculam rota", async
     const startedAt = performance.now();
     try {
       await page.goto(visitorQrUrl("MINI-ENTRADA-PRINCIPAL"));
-      // O modo "auto" renderiza 2D e 3D juntos; ambos contam como mapa carregado.
-      await expect(page.locator('[data-testid="scene-map"], [data-testid="floor-map"]').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId("floor-map")).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId("origin-label")).toContainText("Entrada principal");
       const mapMs = performance.now() - startedAt;
-      await page.getByRole("tab", { name: /Explorar/ }).click();
+      await page.getByRole("button", { name: "Pesquisar destinos", exact: true }).click();
       await page.getByLabel("Buscar no Explorar", { exact: true }).fill("NATURA");
       const routeStartedAt = performance.now();
       const routeResponse = page.waitForResponse(
         (response) => response.url().endsWith("/api/routes") && response.request().method() === "POST"
       );
-      await page.getByRole("button", { name: /^Ir para NATURA$/ }).click();
+      await page.getByRole("button", { name: /^NATURA, (Aberto|Fechado|Em manutenção)$/ }).click();
       const response = await routeResponse;
       const routeMs = Math.round(performance.now() - routeStartedAt);
       await expect(page.getByTestId("route-panel")).toBeVisible({ timeout: 20000 });

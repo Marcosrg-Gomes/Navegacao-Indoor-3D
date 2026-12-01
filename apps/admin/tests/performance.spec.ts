@@ -17,15 +17,14 @@ test("RNF03: mapa visível e rota em 4G simulado", async ({ browser }, info) => 
       uploadThroughput: 1024 * 1024 / 8, connectionType: "cellular4g",
     });
     await page.goto(visitorQrUrl("MINI-ENTRADA-PRINCIPAL"));
-    // Captura o instante exato em que o mapa fica visível. As asserções
-    // seguintes adicionam latência de polling e inflariam a medição.
-    await page.waitForSelector('[data-testid="floor-map"]', { state: "visible" });
-    const mapMs = await page.evaluate(() => performance.now());
+    await expect(page.getByTestId("floor-map")).toBeVisible();
     await expect(page.getByTestId("origin-label")).toContainText(/entrada principal/i);
-    await page.getByRole("tab", { name: /Explorar/ }).click();
+    // Tempo até o mapa estar utilizável, contado desde o início da navegação.
+    const mapMs = await page.evaluate(() => performance.now());
+    await page.getByRole("button", { name: "Pesquisar destinos", exact: true }).click();
     await page.getByLabel("Buscar no Explorar", { exact: true }).fill("NATURA");
     const start = Date.now();
-    await page.getByRole("button", { name: /^Ir para NATURA$/ }).click();
+    await page.getByRole("button", { name: /^NATURA, (Aberto|Fechado|Em manutenção)$/ }).click();
     await expect(page.getByTestId("route-panel")).toBeVisible();
     samples.push({ mapMs: Math.round(mapMs), routeMs: Date.now() - start });
     await context.close();

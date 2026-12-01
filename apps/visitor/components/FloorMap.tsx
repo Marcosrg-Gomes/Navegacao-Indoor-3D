@@ -15,7 +15,7 @@ import { getAssetUrl } from "@/services/api";
 import { RouteOverlay } from "./RouteOverlay";
 import type { PositionEstimate } from "@/positioning/types";
 import { colors } from "@/constants/colors";
-import { headingFromStepIndex, markerHeading, stepPositionForIndex, type MapOrientation } from "./navigationOrientation";
+import { headingToNextRouteNode, type MapOrientation } from "./navigationOrientation";
 import { isSvgPlan, orientPlanSvg } from "./planOrientation";
 import { usePlanSvg } from "@/hooks/usePlanSvg";
 import { plexFamily } from "@/constants/typography";
@@ -39,10 +39,6 @@ type FloorMapProps = {
   mapRotation?: MapOrientation;
   position?: PositionEstimate | null;
   compact?: boolean;
-  /** Índice do passo atual na navegação real (para atualizar a seta ao clicar "Próximo passo"). */
-  activeStepIndex?: number;
-  /** Indica modo de navegação real passo a passo. */
-  navigating?: boolean;
 };
 
 export function FloorMap({
@@ -62,8 +58,6 @@ export function FloorMap({
   mapRotation = 0,
   position,
   compact = false,
-  activeStepIndex,
-  navigating = false,
 }: FloorMapProps) {
   const toX = (coord: number) => coordenadaNormalizada(coord) * width;
   const toY = (coord: number) => coordenadaNormalizada(coord) * height;
@@ -75,6 +69,9 @@ export function FloorMap({
   const originNode = nodes.find((node) => node.id === originNodeId);
   const focus = position && position.floorId === floorId ? { x: position.x, y: position.y }
     : originNode ? { x: originNode.coord_x, y: originNode.coord_y } : null;
+  // Durante a simulação vale o rumo do deslocamento; numa posição confirmada,
+  // a seta aponta para o próximo nó da rota (não fica travada para cima).
+  const markerHeading = position ? position.heading ?? headingToNextRouteNode(position, routeNodes) ?? 0 : 0;
   const nearbyStores = new Set(nodes.filter((node) => node.tipo === "loja")
     .sort((a, b) => focus ? Math.hypot((a.coord_x - focus.x) * width, (a.coord_y - focus.y) * height) - Math.hypot((b.coord_x - focus.x) * width, (b.coord_y - focus.y) * height) : a.id - b.id)
     .slice(0, compact && position?.source === "simulation" ? 0 : 3).map((node) => node.id));
@@ -86,40 +83,6 @@ export function FloorMap({
   const planSvg = usePlanSvg(plantaUrl);
   const svgPlan = isSvgPlan(plantaUrl);
   const planOpacity = compact ? .58 : 1;
-  // ========================================================================
-  // SEÇÃO CRÍTICA: Lógica de navegação real passo a passo e posição da seta
-  // ========================================================================
-  // O sistema trabalha em dois modos:
-  //   1. Simulação: o marcador segue a rota automaticamente (posição.source === "simulation")
-  //   2. Navegação real: o visitante avança passo a passo clicando "Próximo passo"
-  //
-  // isRealNav é verdadeiro apenas no modo navegação real (navigating=true + activeStepIndex definido).
-  // Nesse modo, a seta e o marcador usam activeStepIndex para pular de passo em passo,
-  // sem alterar a origem confirmada por QR (que fica armazenada no NavigationContext).
-  //
-  // Quando NÃO está em navegação real, a seta segue a posição estimada (QR ou manual)
-  // e aponta para o próximo nó da rota (headingToNextRouteNode), como no Waze.
-  // ========================================================================
-  const isRealNav = navigating && activeStepIndex !== undefined && activeStepIndex >= 0;
-
-  // targetFloorId define em qual piso o mapa deve renderizar a seta e o marcador.
-  // Prioridade: floorId do componente > floorId da posição estimada > 0 (fallback).
-  const targetFloorId = floorId ?? position?.floorId ?? 0;
-
-  // markerPos: coordenadas onde o marcador de posição será desenhado no mapa.
-  // - Em navegação real: usa stepPositionForIndex para pular para o nó do passo atual.
-  // - Em simulação/manual: usa a posição estimada se estiver no mesmo piso.
-  const markerPos = isRealNav
-    ? stepPositionForIndex(routeNodes, targetFloorId, activeStepIndex)
-    : (position && position.floorId === floorId ? { floorId: position.floorId, x: position.x, y: position.y } : null);
-
-  // markerRotation: ângulo de rotação da seta de navegação (0° = para cima na planta).
-  // - Em navegação real: headingFromStepIndex calcula o rumo do trecho correspondente ao passo atual.
-  // - Em simulação/manual: markerHeading usa upcomingRouteHeading para apontar para o próximo nó,
-  //   ou fallback para o heading da posição estimada, ou 0° (para cima).
-  const markerRotation = isRealNav
-    ? headingFromStepIndex(routeNodes, targetFloorId, activeStepIndex)
-    : markerHeading(routeNodes, floorId ?? position?.floorId, position ?? null);
 
   return (
     <View style={{ width, height, backgroundColor: compact ? colors.primarySoft : colors.bg }}>
@@ -136,7 +99,7 @@ export function FloorMap({
       accessibilityLabel="Mapa 2D do piso com nós e rota de navegação"
     >
       <G>
-        <SvgText transform={upright(width / 2, height * 0.055)} x={width / 2} y={height * 0.055} fill={colors.textMuted} fontSize={13} fontWeight="800" textAnchor="middle">Norte</SvgText>
+        <SvgText x={width / 2} y={height * 0.055} fill={colors.textMuted} fontSize={13} fontWeight="800" textAnchor="middle">Norte</SvgText>
         {planSvg ? null : plantaUrl ? (
           // Enquanto a planta SVG carrega a 180°, não exibe a imagem com textos invertidos.
           svgPlan && mapRotation === 180 ? null : <SvgImage
@@ -205,7 +168,7 @@ export function FloorMap({
           );
         })}
 
-        <RouteOverlay width={width} height={height} routeNodes={routeNodes} floorId={floorId} showEndpoints={false} position={position} mapRotation={mapRotation} activeStepIndex={isRealNav ? activeStepIndex : undefined} />
+        <RouteOverlay width={width} height={height} routeNodes={routeNodes} floorId={floorId} showEndpoints={false} position={position} mapRotation={mapRotation} />
 
         {visibleNodes.map((node) => {
           const isOrigin = node.id === originNodeId;
@@ -221,29 +184,8 @@ export function FloorMap({
           const transition = transitions.includes(node.tipo);
           const pinned = pinnedNodeIds.includes(node.id);
           const code = node.codigo.replace(/^(T|M)_LOJA_/, "");
-          const storeName = node.nome || code;
-          const label = isOrigin
-            ? position?.source === "simulation"
-              ? null
-              : compact
-              ? "Você"
-              : "Você está aqui"
-            : isDestination || isHighlight
-            ? node.nome || "Destino"
-            : pinned
-            ? "★ " + storeName
-            : compact && position?.source === "simulation"
-            ? null
-            : node.tipo === "banheiro"
-            ? "WC"
-            : transition
-            ? node.tipo === "elevador"
-              ? "Elevador"
-              : "Escada"
-            : node.tipo === "loja"
-            ? storeName
-            : null;
-          const labelWidth = Math.min(compact ? 124 : 184, (label?.length || 0) * (compact ? 6.2 : 6.8) + 18);
+          const label = isOrigin ? position?.source === "simulation" ? null : compact ? "Você" : "Você está aqui" : isDestination || isHighlight ? node.nome || "Destino" : pinned ? "★ " + node.nome : compact && position?.source === "simulation" ? null : node.tipo === "banheiro" ? "WC" : transition ? node.tipo === "elevador" ? "Elevador" : "Escada" : compact ? nearbyStores.has(node.id) && detailZoom >= 1.4 ? node.nome : null : detailZoom >= 1.6 ? node.nome : node.tipo === "loja" ? code : null;
+          const labelWidth = Math.min(compact ? 92 : 174, (label?.length || 0) * (compact ? 5.8 : 6.5) + 16);
           const labelX = Math.max(labelWidth / 2 + 4, Math.min(width - labelWidth / 2 - 4, toX(node.coord_x) + (isOrigin || isDestination ? 0 : node.coord_x < .5 ? -labelWidth / 2 - 12 : labelWidth / 2 + 12)));
           const preferredY = toY(node.coord_y) - (isOrigin || isDestination ? 23 * screenUp : 0);
           const labelY = [0, -26, 26, -52, 52].map((offset) => Math.max(16, Math.min(height - 16, preferredY + offset)))
@@ -259,28 +201,12 @@ export function FloorMap({
               : <Circle cx={toX(node.coord_x)} cy={toY(node.coord_y)} r={radius} fill={transition && !isOrigin ? colors.accessible : fill} stroke={colors.surface} strokeWidth={2} />}
             {label && labelY !== undefined && <G transform={`rotate(${-mapRotation} ${labelX} ${labelY})`}>
               <Rect x={labelX - labelWidth / 2} y={labelY - (compact ? 10 : 11)} width={labelWidth} height={compact ? 20 : 22} rx={compact ? 10 : 6} fill={isOrigin ? colors.success : isDestination ? colors.danger : colors.surface} stroke={isOrigin || isDestination ? colors.surface : colors.border} strokeWidth={1} />
-              <SvgText x={labelX} y={labelY + (compact ? 3 : 4)} fontSize={compact ? 10 : 11} fontFamily={plexFamily("600")} fontWeight="600" textAnchor="middle" fill={isOrigin || isDestination ? colors.textOnPrimary : colors.text}>{label.length > (compact ? 16 : 26) ? label.slice(0, compact ? 15 : 24) + "…" : label}</SvgText>
+              <SvgText x={labelX} y={labelY + (compact ? 3 : 4)} fontSize={compact ? 10 : 11} fontFamily={plexFamily("600")} fontWeight="600" textAnchor="middle" fill={isOrigin || isDestination ? colors.textOnPrimary : colors.text}>{label.length > (compact ? 13 : 25) ? label.slice(0, compact ? 12 : 23) + "…" : label}</SvgText>
             </G>}            
           </G>;
         })}
-        // ========================================================================
-        // RENDERIZAÇÃO DO MARCADOR DE POSIÇÃO E SETA DE NAVEGAÇÃO (2D)
-        // ========================================================================
-        // O NavigationMarker desenha:
-        //   1. Um halo translúcido (círculo externo) ao redor da posição.
-        //   2. Um círculo branco com borda primária (círculo interno).
-        //   3. Uma seta preenchida (Path SVG) rotacionada conforme markerRotation.
-        //   4. Opcionalmente, um rótulo "Você" acima do marcador.
-        //
-        // A rotação da seta é aplicada via transform rotate() no elemento G.
-        // Quando o mapa está a 180°, o rótulo é contra-rotacionado (-mapRotation)
-        // para continuar legível (não fica de cabeça para baixo).
-        //
-        // A seta NÃO gira a planta — apenas aponta para o trecho atual da rota.
-        // A planta só alterna entre 0° e 180° (regra única de orientação).
-        // ========================================================================
-        {markerPos && <NavigationMarker x={toX(markerPos.x)} y={toY(markerPos.y)} rotation={markerRotation}
-          mapRotation={mapRotation} simulated={position?.source === "simulation"} showLabel={!compact} />}
+        {position && position.floorId === floorId && <NavigationMarker x={toX(position.x)} y={toY(position.y)} rotation={markerHeading}
+          simulated={position.source === "simulation"} showLabel={!compact} />}
       </G>
     </Svg>
     </View>
@@ -288,60 +214,19 @@ export function FloorMap({
 }
 
 /**
- * ============================================================================
- * NavigationMarker — Indicador de navegação 2D (seta dentro do ponto de posição)
- * ============================================================================
- *
- * Desenha o marcador de posição no mapa 2D com os seguintes elementos:
- *
- *   1. Halo (círculo externo, r=22, cor primária, opacidade .12):
- *      Área visual ao redor da posição, sem interatividade.
- *
- *   2. Círculo interno (r=16, branco com borda primária):
- *      Representa o ponto exato da posição no mapa.
- *
- *   3. Seta de navegação (Path SVG, rotacionada):
- *      A seta aponta para o trecho atual da rota (vertical ou horizontal).
- *      A rotação é recebida via parâmetro `rotation` (calculado em markerRotation
- *      no componente pai FloorMap).
- *      - Rotação 0°: seta aponta para cima (norte da planta)
- *      - Rotação 180°: seta aponta para baixo (sul da planta)
- *      - Rotação 90°: seta aponta para a direita
- *      - Rotação 270°: seta aponta para a esquerda
- *
- *   4. Rótulo "Você" (opcional, showLabel=true):
- *      Exibido acima do marcador, contra-rotacionado (-mapRotation) para
- *      continuar legível quando o mapa está a 180°.
- *
- * Props:
- *   x, y:        Coordenadas do marcador no espaço do SVG (pixels).
- *   rotation:    Ângulo da seta em graus (0° = para cima).
- *   mapRotation: Rotação da planta (0° ou 180°). Usado para contra-rotacionar o rótulo.
- *   simulated:   Se verdadeiro, a posição veio de simulação (não de QR/manual).
- *   showLabel:   Se verdadeiro, exibe o rótulo "Você" acima do marcador.
- *
- * Acessibilidade:
- *   testID="position-marker" para automação de testes E2E.
- *   aria-label descreve se a posição é simulada ou confirmada.
- *
- * Regras de orientação (compartilhadas com o 3D):
- *   - A planta e a câmera 3D só assumem 0° (norte para cima) ou 180°.
- *   - A seta acompanha o trecho imediato da rota; o mapa não gira nas curvas.
- *   - Histerese: curvas laterais nunca giram o mapa; só inversão clara troca 0° ↔ 180°.
- * ============================================================================
+ * Indicador de navegação: chevron com halo. Desenhado apontando para o topo da
+ * planta e rotacionado pelo `heading` do deslocamento. A planta pode estar
+ * invertida em 180°, de modo que o giro final na tela mantém a seta sobre o
+ * percurso (vira nas curvas) sem nunca apontar contra ele.
  */
-export function NavigationMarker({ x, y, rotation, mapRotation, simulated, showLabel }: { x: number; y: number; rotation: number; mapRotation: number; simulated: boolean; showLabel: boolean }) {
+export function NavigationMarker({ x, y, rotation, simulated, showLabel }: { x: number; y: number; rotation: number; simulated: boolean; showLabel: boolean }) {
   return <G testID="position-marker" role="img" aria-label={simulated ? "Sua posição simulada; a seta indica o sentido do percurso" : "Sua última posição confirmada"}>
-    {/* Halo translúcido ao redor da posição (sem interatividade) */}
-    <Circle cx={x} cy={y} r={22} fill={colors.primary} opacity={.12} pointerEvents="none" />
-    {/* Círculo interno branco com borda: ponto exato da posição */}
-    <Circle cx={x} cy={y} r={16} fill={colors.surface} stroke={colors.primary} strokeWidth={2} pointerEvents="none" />
-    {/* Seta de navegação rotacionada conforme o trecho atual da rota */}
-    <G testID="position-arrow" transform={`translate(${x} ${y}) rotate(${rotation})`} pointerEvents="none">
-      <Path d="M 0 -12 L 9 8 L 0 3.5 L -9 8 Z" fill={colors.primary} stroke={colors.surface} strokeWidth={1.5} strokeLinejoin="round" />
+    <Circle cx={x} cy={y} r={26} fill={colors.primary} opacity={.14} />
+    <Circle cx={x} cy={y} r={17} fill={colors.surface} stroke={colors.primary} strokeWidth={1.5} />
+    <G testID="position-arrow" transform={`translate(${x} ${y}) rotate(${rotation})`}>
+      <Path d="M 0 -13 L 10 9 L 0 4 L -10 9 Z" fill={colors.primary} stroke={colors.surface} strokeWidth={1.5} strokeLinejoin="round" />
     </G>
-    {/* Rótulo "Você" contra-rotacionado para ficar legível a 180° */}
-    {showLabel && <G transform={`rotate(${-mapRotation} ${x} ${y})`}>
+    {showLabel && <G transform={rotation ? `rotate(${-rotation} ${x} ${y})` : undefined}>
       <Rect x={x - 20} y={y - 44} width={40} height={18} rx={9} fill={colors.primary} />
       <SvgText x={x} y={y - 31} textAnchor="middle" fontSize={11} fontFamily={plexFamily("700")} fontWeight="700" fill={colors.textOnPrimary}>Você</SvgText>
     </G>}

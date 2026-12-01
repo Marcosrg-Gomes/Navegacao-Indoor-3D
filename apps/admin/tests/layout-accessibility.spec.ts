@@ -5,7 +5,7 @@ async function loadWithQr(page: any) {
   await page.setViewportSize({ width: 414, height: 896 });
   await page.goto(visitorQrUrl("MINI-ENTRADA-PRINCIPAL"));
   await expect.poll(async () => await page.getByTestId("origin-label").textContent(), { timeout: 15000 }).toMatch(/entrada principal/i);
-  await page.getByRole("button", { name: "Explorar lojas e traçar rota", exact: true }).click();
+  await page.getByRole("button", { name: "Pesquisar destinos" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 }
 
@@ -60,9 +60,8 @@ test("Texto ampliado preserva ações e detalhes com movimento reduzido", async 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await loadWithQr(page);
-  await expect(page.getByRole("heading", { name: "Encontre seu lugar.", exact: true })).toBeVisible({ timeout: 15000 });
-  await page.getByLabel("Buscar destinos").fill("ADIDAS");
-  const route = page.getByRole("button", { name: /ADIDAS.*ver detalhes/i });
+  await page.getByLabel("Buscar no Explorar").fill("ADIDAS");
+  const route = page.getByRole("button", { name: "ADIDAS, Aberto", exact: true });
   await expect(route).toBeVisible();
   await page.evaluate(() => document.querySelectorAll<HTMLElement>("[role=main] div, [role=main] input, [role=main] h1").forEach((element) => {
     if ((!element.childElementCount && element.textContent?.trim()) || element.tagName === "INPUT") {
@@ -74,6 +73,8 @@ test("Texto ampliado preserva ações e detalhes com movimento reduzido", async 
   expect((await route.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await route.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("explore-large-text.png"), fullPage: true });
+  await page.getByRole("button", { name: "ADIDAS, ver detalhes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Traçar rota", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -94,13 +95,15 @@ test("Logotipo cadastrado aparece e falha de carregamento mantém identificaçã
   await loadWithQr(page);
   const adidasAfterReload = page.getByRole("button", { name: "ADIDAS, ver detalhes", exact: true });
   await expect(adidasAfterReload.getByText("E01", { exact: true })).toBeVisible();
+  await adidasAfterReload.click();
+  await expect(page.getByRole("button", { name: "Traçar rota", exact: true })).toBeVisible();
 });
 
 test("Textos de resultados e ação principal mantêm contraste de pelo menos 4,5 para 1", async ({ page }) => {
   await loadWithQr(page);
   const adidas = page.getByRole("button", { name: "ADIDAS, ver detalhes", exact: true });
   await expect(adidas).toBeVisible();
-  for (const text of [adidas.getByText("ADIDAS", { exact: true }), adidas.getByText(/Aberto/)]) {
+  for (const text of [adidas.getByText("ADIDAS", { exact: true }), adidas.getByText(/Aberto/), page.getByRole("button", { name: "ADIDAS, Aberto", exact: true }).getByText("Ir", { exact: true })]) {
     const contrast = await text.evaluate((element) => {
       function luminance(color: string) {
         const rgb = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((value) => { const channel = value / 255; return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4; });

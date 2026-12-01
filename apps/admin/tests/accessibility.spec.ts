@@ -35,14 +35,9 @@ async function loadVisitor(page: any, token = "MINI-ENTRADA-PRINCIPAL") {
 
 /**
  * Abre a tela de Explorar a partir da home do visitante.
- * Navega diretamente para a rota /explore preservando o token de origem
- * via query string, que é o comportamento real do botão "Ver todos os lugares".
  */
 async function openExplore(page: any) {
-  const currentUrl: string = page.url();
-  const origin = new URL(currentUrl).origin;
-  const qs = new URL(currentUrl).search; // preserva ?qr=... ou ?token=...
-  await page.goto(`${origin}/explore${qs}`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Pesquisar destinos" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1, { timeout: 30000 });
 }
 
@@ -118,19 +113,8 @@ test.describe("Visitante — navegação por teclado", () => {
     await openExplore(page);
 
     await page.keyboard.press("Tab");
-    let focused = await page.evaluate(() => ({
-      tag: document.activeElement?.tagName ?? "",
-      overflowY: document.activeElement ? getComputedStyle(document.activeElement).overflowY : "",
-    }));
-    // No Firefox, contêineres roláveis (ScrollView com overflow-y: auto/scroll) entram na ordem de Tab antes dos controles internos.
-    if (focused.tag === "DIV" && (focused.overflowY === "auto" || focused.overflowY === "scroll")) {
-      await page.keyboard.press("Tab");
-      focused = await page.evaluate(() => ({
-        tag: document.activeElement?.tagName ?? "",
-        overflowY: document.activeElement ? getComputedStyle(document.activeElement).overflowY : "",
-      }));
-    }
-    expect(["BUTTON", "INPUT", "A", "SELECT", "TEXTAREA"]).toContain(focused.tag);
+    const focused = await page.evaluate(() => document.activeElement?.tagName);
+    expect(["BUTTON", "INPUT", "A", "SELECT", "TEXTAREA"]).toContain(focused);
 
     await page.getByRole("button", { name: "Filtrar e ordenar", exact: true }).focus();
     await page.keyboard.press("Enter");

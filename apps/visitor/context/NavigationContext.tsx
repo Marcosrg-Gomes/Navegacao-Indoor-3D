@@ -39,62 +39,6 @@ import { requestSimulationRoute } from "@/positioning/rerouting";
 
 export type { LocationSource } from "@/positioning/types";
 
-/**
- * ============================================================================
- * NavigationContextValue — Tipo do contexto global de navegação
- * ============================================================================
- *
- * Este contexto é o "estado único da verdade" para toda a navegação do
- * visitante. Qualquer componente que precise saber sobre origem, destino,
- * rota, posição, simulação ou navegação real consome este contexto via
- * useNavigation().
- *
- * PRINCIPAIS GRUPOS DE DADOS:
- *
- * A. CARREGAMENTO E ERROS
- *   - loading: true enquanto carrega shoppings/pisos inicialmente
- *   - error: mensagem de erro geral para exibir ao usuário
- *   - mapError: erro específico do mapa (ex: GLB não carregou)
- *
- * B. DADOS DO SHOPPING E MAPA
- *   - shoppings: lista de shoppings disponíveis
- *   - floors: pisos do shopping selecionado
- *   - graph: grafo do piso atual (nós + arestas)
- *   - shopping, floor: shopping e piso ativos
- *
- * C. ORIGEM E POSIÇÃO
- *   - originNode: nó de origem confirmado (QR, manual ou chegada)
- *   - positionEstimate: estimativa atual da posição (pode ser simulação)
- *   - originUpdate: quando e como a origem foi confirmada
- *
- * D. DESTINO
- *   - destinationLoja, destinationNode: destino selecionado (loja ou nó)
- *   - destinationNodeId, destinationName: ID e nome do destino
- *
- * E. ROTA
- *   - route: resposta completa da rota (nós, arestas, distância, etapas)
- *   - routeLoading: true enquanto calcula a rota
- *   - arrivalLoading: true enquanto confirma a chegada
- *   - routeError, routeStale: erro ou rota desatualizada (mapa mudou)
- *   - navigationRevision: revisão do mapa (verificada a cada 2s)
- *   - hasArrived: true se a chegada foi confirmada
- *
- * F. SIMULAÇÃO (modo demonstração)
- *   - simulationStatus: idle, running, paused, error, arrived, rerouting
- *   - simulationProgress: progresso do marcador na rota
- *   - simulationSpeed: velocidade da simulação
- *   - startSimulation, resumeSimulation, pauseSimulation, stopSimulation
- *
- * G. NAVEGAÇÃO REAL (modo passo a passo)
- *   - controlling via NavigationContext no índice pai (index.tsx)
- *   - activeStepIndex é gerenciado no componente pai (index.tsx), não aqui
- *   - navigating é gerenciado no componente pai (index.tsx), não aqui
- *
- * H. ACESSIBILIDADE
- *   - acessivel: true se modo sem escadas está ativo
- *   - setAcessivel: alterna o modo acessível
- * ============================================================================
- */
 type NavigationContextValue = {
   loading: boolean;
   error: string | null;
@@ -356,56 +300,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /**
-   * ============================================================================
-   * computeRoute — Calcula a rota entre origem e destino
-   * ============================================================================
-   *
-   * Esta é a função central de cálculo de rotas. Ela é chamada sempre que o
-   * visitante escolhe um destino, troca de origem, ou quando o mapa muda
-   * (recalculo automático).
-   *
-   * FLUXO DE EXECUÇÃO:
-   *
-   * 1. Pausa a simulação (se estiver rodando) para evitar conflito de estado.
-   * 2. Determina se está em modo simulação ou navegação real.
-   * 3. Incrementa routeRequest.current (contador de requisições) para
-   *    descartar respostas antigas se outra requisição for feita enquanto espera.
-   * 4. Define routeLoading = true (exibe carregamento na UI).
-   * 5. Chama a API (calculateRoute para navegação real, requestSimulationRoute
-   *    para simulação).
-   * 6. Verifica se a requisição ainda é atual (request === routeRequest.current).
-   * 7. Se sucesso: define a rota, limpa routeStale.
-   * 8. Se erro: define routeStale = true, exibe mensagem de erro.
-   * 9. Finalmente: define routeLoading = false.
-   *
-   * PARÂMETROS:
-   *   origem: Nó de partida (No)
-   *   destinoNoId: ID do nó de destino
-   *   preserve: se true, mantém a rota anterior enquanto calcula a nova
-   *   allowUnavailable: se true, permite destino fechado/em manutenção
-   *   deviation: se true, é um desvio (fora da rota)
-   *   deviationNodeId: nó do desvio (se aplicável)
-   *
-   * MODO SIMULAÇÃO vs NAVEGAÇÃO REAL:
-   *   - Simulação: usa requestSimulationRoute (constroi track de movimento)
-   *   - Navegação real: usa calculateRoute (apenas retorna nós e arestas)
-   *
-   * PROTEÇÃO CONTRA RESPOSTAS ANTIGAS:
-   *   Cada chamada incrementa routeRequest.current. Se o usuário clicar duas
-   *   vezes rapidamente, a segunda requisição terá um número maior. Quando a
-   *   primeira resposta voltar, o número será diferente de routeRequest.current
-   *   e ela será descartada (if (!isCurrent()) return).
-   * ============================================================================
-   */
   const computeRoute = useCallback(
     async (origem: No, destinoNoId: number, preserve = false, allowUnavailable = confirmedUnavailable, deviation = false, deviationNodeId?: number) => {
-      // 1. Pausa simulação para evitar conflito de estado durante o cálculo
       pauseSimulation();
       const simulated = simulationSessionRef.current.simulated !== null;
       if (simulated) dispatchPosition({ type: "reroute" });
       const session = simulationSessionRef.current;
-      // 2. Incrementa contador de requisições (proteção contra respostas antigas)
       const request = ++routeRequest.current;
       setRouteLoading(true);
       if (!preserve && !simulated) setRoute(null);
@@ -414,7 +314,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setRouteStale(preserve || simulated);
       try {
         if (simulated) {
-          // ========== MODO SIMULAÇÃO ==========
           if (!shopping) throw new Error("Escolha um shopping para a demonstração.");
           const isCurrent = () => request === routeRequest.current && session.generation === simulationSessionRef.current.generation;
           const result = await requestSimulationRoute({ session, shopping, destinationId: destinoNoId,
@@ -429,7 +328,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           setHasArrived(false);
           return;
         }
-        // ========== MODO NAVEGAÇÃO REAL ==========
         const result = await calculateRoute(origem.id, destinoNoId, acessivel, allowUnavailable);
         if (request !== routeRequest.current) return;
         setRoute(result);
@@ -579,11 +477,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
       setError(null);
       try {
-        const requestedNodeId = node.id;
         const active = await resolveOriginNode(node);
         const targetFloor = active.floor;
         node = active.node;
-        if (node.id !== requestedNodeId) throw new Error("O ponto selecionado não corresponde ao nó ativo do mapa.");
         if (request !== routeRequest.current) return;
         const shoppingChanged =
           shoppingId !== null && shoppingId !== targetFloor.shopping_id;
@@ -713,6 +609,20 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     }
   }, [originNode, shopping, remember, computeRoute, pauseSimulation]);
 
+  const returnToEntry = useCallback(async () => {
+    const request = routeRequest.current;
+    try {
+      if (!shoppingId) throw new Error("Escolha um shopping para consultar as entradas.");
+      const activeFloors = await listFloors(shoppingId);
+      const graphs = await Promise.all(activeFloors.map((item) => getFloorGraph(item.id)));
+      if (request !== routeRequest.current) return;
+      const entries = graphs.flatMap((item) => item.nos.filter((node) => node.tipo === "entrada").sort((a, b) => a.id - b.id));
+      const entry = entries.find((node) => node.id === entryNode?.id) || entries[0];
+      if (!entry) throw new Error("Nenhuma entrada ativa foi cadastrada neste shopping.");
+      await setDestinationNode(entry);
+    } catch (err) { if (request === routeRequest.current) setError(errorMessage(err, "Não foi possível consultar a entrada.")); }
+  }, [entryNode, shoppingId, setDestinationNode]);
+
   const clearRoute = useCallback(() => {
     routeRequest.current += 1;
     dispatchPosition({ type: "stop" });
@@ -728,82 +638,15 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
-  const returnToEntry = useCallback(async () => {
-    const request = ++routeRequest.current;
-    clearRoute();
-    try {
-      if (!shoppingId) throw new Error("Escolha um shopping para consultar as entradas.");
-      const activeFloors = await listFloors(shoppingId);
-      const graphs = await Promise.all(activeFloors.map((item) => getFloorGraph(item.id)));
-      if (request !== routeRequest.current) return;
-      const entries = graphs.flatMap((item) => item.nos.filter((node) => node.tipo === "entrada").sort((a, b) => a.id - b.id));
-      const entry = entries.find((node) => node.id === entryNode?.id) || entries[0];
-      if (!entry) throw new Error("Nenhuma entrada ativa foi cadastrada neste shopping.");
-      if (originNode) {
-        await setDestinationNode(entry);
-      } else {
-        await setOriginNode(entry, "manual");
-      }
-    } catch (err) {
-      if (request === routeRequest.current) setError(errorMessage(err, "Não foi possível consultar a entrada."));
-    }
-  }, [entryNode, shoppingId, originNode, setDestinationNode, setOriginNode, clearRoute]);
-
-  /**
-   * ============================================================================
-   * completeNavigation — Confirma a chegada ao destino
-   * ============================================================================
-   *
-   * Esta função é chamada quando o visitante toca "Cheguei ao destino".
-   * Ela valida que a chegada é legítima e atualiza a origem confirmada para
-   * o destino alcançado, permitindo que a próxima rota parta desse local.
-   *
-   * FLUXO DE EXECUÇÃO:
-   *
-   * 1. Validações de pré-condição:
-   *    - Deve haver shopping, destinationNodeId e route definidos
-   *    - Não pode estar carregando rota nem chegada (routeLoading, arrivalLoading)
-   *    - A rota não pode estar desatualizada (routeStale)
-   *    - Em simulação: só permite confirmar se o percurso realmente chegou ao destino
-   *
-   * 2. Valida que o último nó da rota é o destino esperado
-   *
-   * 3. Chama a API getNavigationState para verificar se o mapa não mudou
-   *    (revisão deve bater com a revisão da rota)
-   *
-   * 4. Carrega o grafo do piso do destino (pode ser diferente do piso atual)
-   *
-   * 5. Confirma a posição no reducer (dispatchPosition type: "confirm")
-   *    com source: "arrival" — marca que a origem agora é o destino alcançado
-   *
-   * 6. Salva o destino nos recentes (AsyncStorage) para aparecer no "Explorar"
-   *
-   * 7. Limpa a rota (setRoute(null)) e define hasArrived = true
-   *
-   * PROTEÇÕES:
-   *   - Cada chamada incrementa routeRequest.current
-   *   - Respostas antigas são descartadas (request !== routeRequest.current)
-   *   - Se o mapa mudou (revisão diferente), define routeStale = true e pede recálculo
-   * ============================================================================
-   */
   const completeNavigation = useCallback(async () => {
-    // ========== PRÉ-CONDIÇÕES ==========
-    if (!shopping || !destinationNodeId || !route || routeLoading || arrivalLoading || routeStale) return;
-    // Na simulação, só permite confirmar após o percurso ter chegado ao destino.
-    if (positionSession.simulated) {
-      const arrived = positionSession.simulated?.routeRevision === route.revisao
-        && positionSession.status === "arrived";
-      if (!arrived) return;
-    }
+    if (!shopping || !destinationNodeId || !route || routeLoading || arrivalLoading || routeStale || (positionSession.simulated && !hasArrived)) return;
     const endpoint = route.nos[route.nos.length - 1];
     if (!endpoint || endpoint.id !== destinationNodeId) return;
 
-    // ========== INCREMENTA CONTADOR E INICIA CARREGAMENTO ==========
     const request = ++routeRequest.current;
     setArrivalLoading(true);
     setError(null);
     try {
-      // ========== VERIFICA SE O MAPA NÃO MUDOU ==========
       const state = await getNavigationState(shopping.id);
       if (request !== routeRequest.current) return;
       if (!state.ativo || state.revisao !== route.revisao) {
@@ -811,8 +654,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
         setRouteError("O mapa mudou. Recalcule o trajeto antes de confirmar a chegada.");
         return;
       }
-      // ========== CARREGA GRAFO DO PISO DO DESTINO ==========
-      // O destino pode estar em um piso diferente do atual.
+      // Use o nó cadastrado pela API, inclusive quando o destino está em outro piso.
       const destinationGraph = graph?.piso_id === endpoint.piso_id
         ? graph : await getFloorGraph(endpoint.piso_id);
       if (request !== routeRequest.current) return;
@@ -821,12 +663,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       graphRequest.current += 1;
       setGraph(destinationGraph);
       setFloorId(destinationNode.piso_id);
-      // ========== CONFIRMA POSIÇÃO NO REDUCER ==========
-      // source: "arrival" indica que a origem agora é o destino alcançado.
       dispatchPosition({ type: "confirm", node: destinationNode, source: "arrival",
         shoppingCode: shopping.codigo, at: Date.now(), revision: state.revisao });
-      // ========== SALVA NOS RECENTES E LIMPA ROTA ==========
-      remember(shopping.codigo, destinationLoja ? `poi:${destinationLoja.codigo}` : `node:${destinationNode.codigo}`);
       setRoute(null);
       setHasArrived(true);
     } catch (err) {
@@ -834,7 +672,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } finally {
       if (request === routeRequest.current) setArrivalLoading(false);
     }
-  }, [shopping, destinationNodeId, route, routeLoading, arrivalLoading, graph, routeStale, positionSession.simulated, positionSession.status, remember, destinationLoja]);
+  }, [shopping, destinationNodeId, route, routeLoading, arrivalLoading, graph, routeStale, positionSession.simulated]);
 
   const recalculate = useCallback(async () => {
     if (!originNode || !destinationNodeId || arrivalLoading) return;
@@ -873,86 +711,27 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     }
   }, [originNode, destinationLoja, destinationNodeId, floorId, loadGraph, computeRoute, arrivalLoading, shoppingId, pauseSimulation]);
 
-  /**
-   * ============================================================================
-   * liveNavigation — Verificação automática de mudanças no mapa (a cada 2s)
-   * ============================================================================
-   *
-   * Este useEffect roda em segundo plano e verifica a cada 2 segundos se o
-   * mapa do shopping mudou (revisão diferente). Se mudou, ele:
-   *   - Marca a rota como desatualizada (routeStale = true)
-   *   - Se houver rota ativa, recalcula automaticamente
-   *   - Se o shopping ficou indisponível, limpa tudo e avisa o usuário
-   *
-   * Este mecanismo garante que o visitante sempre veja o mapa mais recente,
-   * mesmo que o administrador tenha bloqueado uma aresta ou alterado o cadastro
-   * enquanto o app estava aberto.
-   *
-   * FLUXO:
-   *
-   * 1. A cada 2 segundos, chama getNavigationState(shoppingId)
-   * 2. Compara a revisão retornada com a revisão armazenada
-   * 3. Se diferente (changed = true):
-   *    a. Marca routeStale = true
-   *    b. Se há rota ativa, origem e destino, e não chegou: recalcula
-   *    c. Se não há rota: apenas atualiza o grafo e pisos
-   * 4. Se o shopping ficou inativo (state.ativo === false):
-   *    a. Limpa rota, grafo, pisos, origem
-   *    b. Exibe erro para o usuário ler um novo QR Code
-   *
-   * PROTEÇÕES:
-   *   - inFlight: evita chamadas concorrentes à API
-   *   - live: flag para parar o loop quando o componente é desmontado
-   *   - timer: setTimeout recursivo com 2000ms de intervalo
-   *   - AppState listener: dispara verificação imediata quando o app volta ao
-   *     primeiro plano (estado "active")
-   *
-   * POR QUE 2 SEGUNDOS?
-   *   É um equilíbrio entre detecção rápida de mudanças e não sobrecarregar
-   *   a API com requisições constantes.
-   * ============================================================================
-   */
   const liveNavigation = useRef({ route, routeLoading, arrivalLoading, originNode, destinationNodeId, hasArrived, floorId, loading, recalculate, simulated: false });
   liveNavigation.current = { route, routeLoading, arrivalLoading, originNode, destinationNodeId, hasArrived, floorId, loading, recalculate, simulated: positionSession.simulated !== null };
   useEffect(() => {
     if (!shoppingId) return;
-    // live: flag para parar o loop quando o componente for desmontado
-    let live = true;
-    // inFlight: evita chamadas concorrentes à getNavigationState
-    let inFlight = false;
-    // pending: indica que há uma mudança de revisão pendente de processamento
-    let pending = false;
-    // disconnected: indica que a última chamada à API falhou
-    let disconnected = false;
-    // revision: última revisão conhecida do mapa
+    let live = true, inFlight = false, pending = false, disconnected = false;
     let revision: string | undefined, lastAutoRevision: string | undefined;
-    // timer: ID do setTimeout para a próxima verificação
     let timer: ReturnType<typeof setTimeout> | undefined;
-
     async function check() {
-      // Se o componente foi desmontado ou já há uma chamada em andamento, sai
       if (!live || inFlight) return;
       clearTimeout(timer);
-
-      // Se o app não está em primeiro plano ou está carregando, aguarda 2s e tenta de novo
       if (AppState.currentState !== "active" || liveNavigation.current.loading) {
         timer = setTimeout(check, 2000); return;
       }
-
       inFlight = true;
       try {
-        // Chama a API para verificar o estado do shopping
         const state = await getNavigationState(shoppingId!);
         if (!live) return;
-
-        // Detecta se a revisão mudou desde a última verificação
         const changed = revision !== undefined && revision !== state.revisao;
         revision = state.revisao;
         setNavigationRevision(state.revisao);
-
         const current = liveNavigation.current;
-
-        // Se o shopping ficou inativo, limpa tudo e avisa o usuário
         if (!state.ativo) {
           setRouteStale(true);
           setRouteError("Este shopping está indisponível. Leia um QR Code de um shopping ativo para continuar.");
@@ -962,24 +741,18 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           setRouteLoading(false); setArrivalLoading(false);
           return;
         }
-
-        // Detecta se a rota atual tem revisão diferente da revisão do mapa
         pending = pending || disconnected ||
           (!!current.route && current.route.revisao !== state.revisao && lastAutoRevision !== state.revisao);
         disconnected = false;
-
-        // Se há mudança pendente e não está carregando nada, processa
         if (pending && !current.routeLoading && !current.arrivalLoading) {
           pending = false; lastAutoRevision = state.revisao;
-
-          // Caso 1: Há rota ativa, origem e destino, e não chegou → recalcular
           if (current.originNode && current.destinationNodeId && !current.hasArrived) {
             // Não pausar a simulação aqui: o computeRoute já chama
-            // pauseSimulation() internamente quando necessário.
+            // pauseSimulation() internamente quando necessário. Pausar antecipadamente
+            // impediria que uma simulação recém-iniciada avançasse.
             setRouteStale(true);
             await current.recalculate();
           } else {
-            // Caso 2: Sem rota ativa → apenas atualiza grafo e pisos
             const graphVersion = ++graphRequest.current;
             const activeFloors = await listFloors(shoppingId!);
             const selected = activeFloors.find((item) => item.id === current.floorId) || activeFloors[0];
@@ -988,8 +761,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
               ? await getFloorGraph(current.originNode.piso_id) : data;
             if (!live || graphVersion !== graphRequest.current) return;
             setFloors(activeFloors); setFloorId(selected?.id ?? null); setGraph(data);
-
-            // Verifica se a origem ainda existe no piso atual
             if (current.originNode && (!activeFloors.some((item) => item.id === current.originNode!.piso_id) ||
                 (originGraph?.piso_id === current.originNode.piso_id && !originGraph.nos.some((item) => item.id === current.originNode!.id)))) {
               dispatchPosition({ type: "reset" }); setHasArrived(false);
@@ -998,7 +769,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch {
-        // Se a chamada à API falhar, marca como desconectado
         if (live) {
           disconnected = true;
           if (liveNavigation.current.route && !liveNavigation.current.arrivalLoading) {
@@ -1008,18 +778,11 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         inFlight = false;
-        // Agenda a próxima verificação em 2 segundos
         if (live) timer = setTimeout(check, 2000);
       }
     }
-
-    // Inicia a primeira verificação imediatamente
     void check();
-
-    // Quando o app volta ao primeiro plano, dispara verificação imediata
     const subscription = AppState.addEventListener("change", (state) => { if (state === "active") void check(); });
-
-    // Limpeza: para o loop e remove o listener quando o componente desmonta
     return () => { live = false; clearTimeout(timer); subscription.remove(); };
   }, [shoppingId]);
 
