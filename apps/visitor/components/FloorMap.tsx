@@ -15,7 +15,7 @@ import { getAssetUrl } from "@/services/api";
 import { RouteOverlay } from "./RouteOverlay";
 import type { PositionEstimate } from "@/positioning/types";
 import { colors } from "@/constants/colors";
-import { markerHeading, type MapOrientation } from "./navigationOrientation";
+import { headingFromStepIndex, markerHeading, stepPositionForIndex, type MapOrientation } from "./navigationOrientation";
 import { isSvgPlan, orientPlanSvg } from "./planOrientation";
 import { usePlanSvg } from "@/hooks/usePlanSvg";
 import { plexFamily } from "@/constants/typography";
@@ -39,6 +39,10 @@ type FloorMapProps = {
   mapRotation?: MapOrientation;
   position?: PositionEstimate | null;
   compact?: boolean;
+  /** Índice do passo atual na navegação real (para atualizar a seta ao clicar "Próximo passo"). */
+  activeStepIndex?: number;
+  /** Indica modo de navegação real passo a passo. */
+  navigating?: boolean;
 };
 
 export function FloorMap({
@@ -58,6 +62,8 @@ export function FloorMap({
   mapRotation = 0,
   position,
   compact = false,
+  activeStepIndex,
+  navigating = false,
 }: FloorMapProps) {
   const toX = (coord: number) => coordenadaNormalizada(coord) * width;
   const toY = (coord: number) => coordenadaNormalizada(coord) * height;
@@ -81,7 +87,14 @@ export function FloorMap({
   const svgPlan = isSvgPlan(plantaUrl);
   const planOpacity = compact ? .58 : 1;
   // A seta segue o trecho atual (vertical ou horizontal); a planta só alterna 0°/180°.
-  const markerRotation = markerHeading(routeNodes, floorId ?? position?.floorId, position ?? null);
+  const isRealNav = navigating && activeStepIndex !== undefined && activeStepIndex >= 0;
+  const targetFloorId = floorId ?? position?.floorId ?? 0;
+  const markerPos = isRealNav
+    ? stepPositionForIndex(routeNodes, targetFloorId, activeStepIndex)
+    : (position && position.floorId === floorId ? { floorId: position.floorId, x: position.x, y: position.y } : null);
+  const markerRotation = isRealNav
+    ? headingFromStepIndex(routeNodes, targetFloorId, activeStepIndex)
+    : markerHeading(routeNodes, floorId ?? position?.floorId, position ?? null);
 
   return (
     <View style={{ width, height, backgroundColor: compact ? colors.primarySoft : colors.bg }}>
@@ -167,7 +180,7 @@ export function FloorMap({
           );
         })}
 
-        <RouteOverlay width={width} height={height} routeNodes={routeNodes} floorId={floorId} showEndpoints={false} position={position} mapRotation={mapRotation} />
+        <RouteOverlay width={width} height={height} routeNodes={routeNodes} floorId={floorId} showEndpoints={false} position={position} mapRotation={mapRotation} activeStepIndex={isRealNav ? activeStepIndex : undefined} />
 
         {visibleNodes.map((node) => {
           const isOrigin = node.id === originNodeId;
@@ -225,8 +238,8 @@ export function FloorMap({
             </G>}            
           </G>;
         })}
-        {position && position.floorId === floorId && <NavigationMarker x={toX(position.x)} y={toY(position.y)} rotation={markerRotation}
-          mapRotation={mapRotation} simulated={position.source === "simulation"} showLabel={!compact} />}
+        {markerPos && <NavigationMarker x={toX(markerPos.x)} y={toY(markerPos.y)} rotation={markerRotation}
+          mapRotation={mapRotation} simulated={position?.source === "simulation"} showLabel={!compact} />}
       </G>
     </Svg>
     </View>

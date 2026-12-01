@@ -140,6 +140,62 @@ export function markerHeading(
   return normalizeDegrees(position?.heading ?? 0);
 }
 
+/**
+ * Rumo do trecho da rota baseado no índice do passo ativo (navegação real).
+ * Encontra o segmento correspondente ao passo no piso atual; se o passo for
+ * troca de piso ou chegada, mantém o segmento mais próximo no piso exibido.
+ */
+export function headingFromStepIndex(
+  routeNodes: NoRota[],
+  floorId: number,
+  stepIndex: number
+): number {
+  if (routeNodes.length < 2) return 0;
+  const safeIndex = Math.min(Math.max(0, stepIndex), routeNodes.length - 2);
+  const directFrom = routeNodes[safeIndex];
+  const directTo = routeNodes[safeIndex + 1];
+  if (
+    directFrom.piso_id === floorId &&
+    directTo.piso_id === floorId &&
+    Math.hypot(directTo.coord_x - directFrom.coord_x, directTo.coord_y - directFrom.coord_y) >= 1e-9
+  ) {
+    return bearingBetween(
+      { x: directFrom.coord_x, y: directFrom.coord_y },
+      { x: directTo.coord_x, y: directTo.coord_y }
+    );
+  }
+  const floorSegments: { index: number; from: PlanPoint; to: PlanPoint }[] = [];
+  for (let i = 0; i < routeNodes.length - 1; i++) {
+    const a = routeNodes[i];
+    const b = routeNodes[i + 1];
+    if (a.piso_id === floorId && b.piso_id === floorId && Math.hypot(b.coord_x - a.coord_x, b.coord_y - a.coord_y) >= 1e-9) {
+      floorSegments.push({ index: i, from: { x: a.coord_x, y: a.coord_y }, to: { x: b.coord_x, y: b.coord_y } });
+    }
+  }
+  if (!floorSegments.length) return 0;
+  let chosen = floorSegments[0];
+  for (const seg of floorSegments) {
+    if (seg.index <= safeIndex) chosen = seg;
+  }
+  return bearingBetween(chosen.from, chosen.to);
+}
+
+/**
+ * Posição do marcador de navegação real para o passo ativo no piso exibido.
+ * Permite que a seta avance passo a passo sem alterar a origem confirmada por QR.
+ */
+export function stepPositionForIndex(
+  routeNodes: NoRota[],
+  floorId: number,
+  stepIndex: number
+): { floorId: number; x: number; y: number } | null {
+  if (!routeNodes.length) return null;
+  const safeIndex = Math.min(Math.max(0, stepIndex), routeNodes.length - 1);
+  const node = routeNodes[safeIndex];
+  if (node.piso_id !== floorId) return null;
+  return { floorId: node.piso_id, x: node.coord_x, y: node.coord_y };
+}
+
 /** Rotação visual de um ponto da planta (em graus, sentido horário na tela). */
 export function rotatePlanVector(x: number, y: number, degrees: MapOrientation): PlanPoint {
   return degrees === 180 ? { x: -x, y: -y } : { x, y };

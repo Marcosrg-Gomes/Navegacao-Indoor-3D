@@ -10,12 +10,14 @@ import { centerOnPosition, clampView, followPosition, framePoints, INITIAL_VIEW,
 import { colors } from "@/constants/colors";
 import { FollowRouteButton, MapControls } from "./MapControls";
 import { useMapOrientation } from "@/hooks/useMapOrientation";
+import { stepPositionForIndex } from "./navigationOrientation";
 
-export function Map2D({ width, height, floor, graph, routeNodes, origin, position, following, onExplore, compact, controlsTop, destination, highlight, pins, onNodePress, onLocate, locateRequest }: {
+export function Map2D({ width, height, floor, graph, routeNodes, origin, position, following, onExplore, compact, controlsTop, destination, highlight, pins, onNodePress, onLocate, locateRequest, activeStepIndex, navigating }: {
   width: number; height: number; floor: Piso; graph: GraphResponse; routeNodes: NoRota[];
   origin: No | null; destination?: number; onNodePress: (node: No) => void; onLocate: () => void; locateRequest: number;
   highlight?: number; pins?: number[];
   position?: PositionEstimate | null; following?: boolean; onExplore?: () => void; compact?: boolean; controlsTop?: number;
+  activeStepIndex?: number; navigating?: boolean;
 }) {
   const bounds = useMemo(() => {
     const ratio = (floor.altura_metros || 60) / (floor.largura_metros || 100);
@@ -61,8 +63,19 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
     }
     if (position?.source !== "simulation") followedSimulation.current = false;
   }, [compact, isFollowing, position?.source, position?.floorId, floor.id, bounds, nextTurn?.x, nextTurn?.y, orientation]);
+  const isRealNav = !!(navigating && activeStepIndex !== undefined && activeStepIndex >= 0);
+  const stepPos = isRealNav ? stepPositionForIndex(routeNodes, floor.id, activeStepIndex!) : null;
+  const stepNextNode = isRealNav && activeStepIndex! + 1 < routeNodes.length ? routeNodes[activeStepIndex! + 1] : undefined;
+  const stepNext = stepNextNode && stepNextNode.piso_id === floor.id ? { x: stepNextNode.coord_x, y: stepNextNode.coord_y } : undefined;
   useEffect(() => {
-    if (locateRequest && position?.floorId === floor.id) {
+    if (isRealNav && stepPos) {
+      setView((current) => followPosition({ ...current, zoom: Math.max(current.zoom, compact ? 1.8 : 2.2), rotation: orientation }, stepPos, bounds, stepNext));
+    }
+  }, [isRealNav, activeStepIndex, floor.id]);
+  useEffect(() => {
+    if (locateRequest && isRealNav && stepPos) {
+      setView((current) => followPosition({ ...current, zoom: Math.max(current.zoom, compact ? 1.8 : 2.2), rotation: orientation }, stepPos, bounds, stepNext));
+    } else if (locateRequest && position?.floorId === floor.id) {
       if (following === undefined) setLocalFollowing(true);
       setView((current) => position.source === "simulation"
         ? followPosition({ ...current, rotation: orientation }, position, bounds, nextTurn)
@@ -86,7 +99,7 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
           <FloorMap width={scaledWidth} height={scaledHeight} floorId={floor.id} imagemPlantaUrl={floor.imagem_planta_url}
             nodes={graph.nos} edges={graph.arestas} routeNodes={routeNodes} originNodeId={origin?.id} destinationNodeId={destination} compact={compact}
             highlightNodeId={highlight} pinnedNodeIds={pins}
-            detailZoom={view.zoom} mapRotation={view.rotation} position={position} onNodePress={(node) => { if (Date.now() > ignoreClickUntil.current) onNodePress(node); }} />
+            detailZoom={view.zoom} mapRotation={view.rotation} position={position} activeStepIndex={activeStepIndex} navigating={navigating} onNodePress={(node) => { if (Date.now() > ignoreClickUntil.current) onNodePress(node); }} />
         </View>
       </MapGestureSurface>
       <CompassBadge rotation={view.rotation} top={controlsTop ?? 12} />

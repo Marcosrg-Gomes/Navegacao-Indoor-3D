@@ -5,7 +5,7 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import type { SceneMapProps } from "./SceneMap.types";
 import type { Scene, SceneFloor } from "../types/scene";
 import { sceneHeadingDirection, sceneTransform } from "./sceneTransform";
-import type { MapOrientation } from "./navigationOrientation";
+import { stepPositionForIndex, type MapOrientation } from "./navigationOrientation";
 
 /** Distâncias padrão da câmera: atrás (no sentido oposto ao percurso) e acima. */
 const CAMERA_BACK = 45, CAMERA_UP = 60;
@@ -132,15 +132,25 @@ export function SceneControls({ floor, scene, props, orientation, command, onVie
     camera.updateProjectionMatrix(); lockAzimuth(control); control.update(); report();
   }, [floor.piso_id, size.width, size.height]);
   useEffect(() => {
+    if (!props.navigating || props.activeStepIndex === undefined || props.activeStepIndex < 0) return;
+    if (!(camera instanceof OrthographicCamera)) return;
+    const stepPos = stepPositionForIndex(props.routeNodes, floor.piso_id, props.activeStepIndex);
+    if (!stepPos) return;
+    centerOn([new Vector3(...sceneTransform(floor, stepPos.x, stepPos.y))], Math.max(camera.zoom, baseZoom.current * 2.5));
+  }, [props.navigating, props.activeStepIndex, floor.piso_id]);
+  useEffect(() => {
     if (!props.locateRequest || lastLocate.current === props.locateRequest) return;
-    const position = props.position?.floorId === floor.piso_id ? props.position :
-      scene.anchors.find((a) => a.node_id === props.originNodeId && a.piso_id === floor.piso_id);
+    const stepPos = props.navigating && props.activeStepIndex !== undefined && props.activeStepIndex >= 0
+      ? stepPositionForIndex(props.routeNodes, floor.piso_id, props.activeStepIndex)
+      : null;
+    const position = stepPos ?? (props.position?.floorId === floor.piso_id ? props.position :
+      scene.anchors.find((a) => a.node_id === props.originNodeId && a.piso_id === floor.piso_id));
     if (!position) return;
     const x = "coord_x" in position ? position.coord_x : position.x;
     const y = "coord_y" in position ? position.coord_y : position.y;
-    const zoom = props.position?.source === "simulation" && camera instanceof OrthographicCamera
+    const zoom = !stepPos && props.position?.source === "simulation" && camera instanceof OrthographicCamera
       ? camera.zoom : baseZoom.current * 3;
-    if (props.position?.source === "simulation") followRouteOverview(x, y);
+    if (!stepPos && props.position?.source === "simulation") followRouteOverview(x, y);
     else centerOn([new Vector3(...sceneTransform(floor, x, y))], zoom);
     lastLocate.current = props.locateRequest;
   }, [props.locateRequest, floor.piso_id, props.originNodeId]);

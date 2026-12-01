@@ -21,18 +21,27 @@ export function walkingMinutes(meters: number) {
   return Math.max(1, Math.round(meters / 1.2 / 60));
 }
 
-export function WazeManeuverBanner() {
+export function WazeManeuverBanner({ navigating = false, currentStepIndex = 0 }: { navigating?: boolean; currentStepIndex?: number }) {
   const nav = useNavigation();
   const visible = !!(nav.route || nav.routeLoading || nav.routeError);
   const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
   const moving = nav.simulationStatus !== "idle" && !!nav.simulationProgress;
-  const current = moving ? nav.simulationProgress?.instruction : steps[0];
-  const index = current ? steps.findIndex((item) => item.no_origem_id === current.no_origem_id && item.no_destino_id === current.no_destino_id) : -1;
+  const safeStepIndex = steps.length > 0 ? Math.min(Math.max(0, currentStepIndex), steps.length - 1) : 0;
+  const current = moving ? nav.simulationProgress?.instruction : navigating ? (steps[safeStepIndex] ?? steps[0]) : steps[0];
+  const simIndex = moving && current ? steps.findIndex((item) => item.no_origem_id === current.no_origem_id && item.no_destino_id === current.no_destino_id) : -1;
+  const index = moving ? simIndex : navigating ? safeStepIndex : current ? 0 : -1;
   const next = index >= 0 ? steps[index + 1] : undefined;
   const arrived = nav.simulationStatus === "arrived";
   const failed = !nav.route && !!nav.routeError;
   const loading = !nav.route && nav.routeLoading;
   const maneuver = maneuverIcon(arrived ? { tipo: "chegada", texto: "" } : current);
+  const eyebrow = arrived ? "VOCÊ CHEGOU"
+    : moving ? "NAVEGAÇÃO SIMULADA"
+    : failed ? "ROTA NÃO DISPONÍVEL"
+    : loading ? "CALCULANDO CAMINHO"
+    : navigating && steps.length > 0 ? `NAVEGAÇÃO ATIVA · PASSO ${safeStepIndex + 1} DE ${steps.length}`
+    : navigating ? "NAVEGAÇÃO ATIVA"
+    : "CAMINHO PREPARADO";
   if (!visible) return null;
   return <View testID="maneuver-banner" style={[styles.maneuver, failed && styles.maneuverFailed, arrived && styles.maneuverArrived]} accessibilityLiveRegion="polite">
     <View style={[styles.maneuverTile, failed && styles.maneuverTileFailed]} accessible accessibilityRole="image" accessibilityLabel={failed ? "Atenção" : maneuver.label}>
@@ -40,14 +49,30 @@ export function WazeManeuverBanner() {
         : <WayfindingIcon name={failed ? "alert" : maneuver.icon} color={failed ? colors.danger : colors.primary} size={34} strokeWidth={2.4} />}
     </View>
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text style={[styles.maneuverEyebrow, failed && styles.maneuverEyebrowError]}>{arrived ? "VOCÊ CHEGOU" : moving ? "NAVEGAÇÃO SIMULADA" : failed ? "ROTA NÃO DISPONÍVEL" : loading ? "CALCULANDO CAMINHO" : "CAMINHO PREPARADO"}</Text>
+      <Text style={[styles.maneuverEyebrow, failed && styles.maneuverEyebrowError]}>{eyebrow}</Text>
       <Text testID="current-instruction" style={[styles.maneuverInstruction, failed && styles.maneuverInstructionError]}>{arrived ? nav.destinationName : failed ? nav.routeError : current?.texto || (nav.routeLoading ? "Calculando caminho…" : "Rota pronta para começar")}</Text>
       {!!next && !arrived && !failed && <Text style={styles.maneuverNext} numberOfLines={1}>Depois: {next.texto}</Text>}
     </View>
   </View>;
 }
 
-export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, onHelp }: {
+export function WazeNavigationPanel({
+  navigating = false,
+  currentStepIndex = 0,
+  onStartNavigation,
+  onStopNavigation,
+  onNextStep,
+  onPrevStep,
+  onChooseDestination,
+  onCorrectPosition,
+  onHelp,
+}: {
+  navigating?: boolean;
+  currentStepIndex?: number;
+  onStartNavigation?: () => void;
+  onStopNavigation?: () => void;
+  onNextStep?: () => void;
+  onPrevStep?: () => void;
   onChooseDestination: () => void;
   onCorrectPosition: () => void;
   onHelp: () => void;
@@ -70,7 +95,13 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
   if (!nav.route && !nav.routeLoading && !nav.routeError) return null;
 
   const moving = nav.simulationStatus !== "idle" && !!nav.simulationProgress;
-  const remaining = moving ? nav.simulationProgress?.remainingMeters : nav.route?.distancia_total_metros;
+  const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
+  const safeStepIndex = steps.length > 0 ? Math.min(Math.max(0, currentStepIndex), steps.length - 1) : 0;
+  const isLastStep = steps.length > 0 && safeStepIndex >= steps.length - 1;
+  const remainingFromStep = !moving && navigating && steps.length > 0
+    ? steps.slice(safeStepIndex).reduce((sum, s) => sum + (s.distancia_metros ?? 0), 0)
+    : undefined;
+  const remaining = moving ? nav.simulationProgress?.remainingMeters : remainingFromStep ?? nav.route?.distancia_total_metros;
   const busy = nav.routeLoading || nav.arrivalLoading || nav.simulationStatus === "rerouting";
   const arrived = nav.simulationStatus === "arrived";
   const total = nav.route?.distancia_total_metros ?? 0;
@@ -82,13 +113,20 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
     else if (nav.simulationStatus === "error" || !nav.route) void nav.recalculate();
     else if (nav.simulationStatus === "paused") void nav.resumeSimulation();
     else if (arrived) void nav.completeNavigation();
-    else void onStartNavigation(); // Navegação real: avança por "Próximo passo", sem simulação automática.
+    else if (navigating) {
+      if (isLastStep || steps.length === 0) void nav.completeNavigation();
+      else onNextStep?.();
+    } else onStartNavigation?.(); // Navegação real: avança por "Próximo passo", sem simulação automática.
   }
 
+  const isNextStepAction = navigating && !moving && !arrived && !nav.routeStale && !isLastStep && steps.length > 0;
+  const isArrivalAction = arrived || (navigating && !moving && !nav.routeStale && (isLastStep || steps.length === 0));
   const primaryLabel = nav.simulationStatus === "running" ? "Pausar" :
     nav.routeStale || nav.simulationStatus === "error" || (!nav.route && !busy) ? "Tentar novamente" :
     nav.simulationStatus === "paused" ? "Continuar" :
-    arrived ? (nav.arrivalLoading ? "Confirmando…" : "Cheguei ao destino") : "Iniciar navegação";
+    isArrivalAction ? (nav.arrivalLoading ? "Confirmando…" : "Cheguei ao destino") :
+    isNextStepAction ? "Próximo passo →" : "Iniciar navegação";
+  const primaryA11yLabel = isNextStepAction ? "Próximo passo" : primaryLabel;
 
   return <View testID="route-panel" style={[styles.panel, nav.arrivalLoading && styles.panelBusy]} accessibilityState={{ busy }}>
     {moving && !arrived && (
@@ -108,7 +146,7 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
         <Text style={styles.tripDestination} numberOfLines={1} accessibilityRole="header">{nav.destinationName || "Destino"}</Text>
         <Text style={styles.tripMeta} numberOfLines={1}>
           De <Text testID="origin-label">{nav.originNode?.nome || "origem"}</Text> ·
-          {arrived ? "destino alcançado" : nav.simulationStatus === "running" ? "simulação" : "rota pronta"}
+          {arrived ? "destino alcançado" : nav.simulationStatus === "running" ? "simulação" : navigating && steps.length > 0 ? `passo ${safeStepIndex + 1} de ${steps.length}` : navigating ? "navegação ativa" : "rota pronta"}
           {nav.acessivel ? " · sem escadas" : ""}
         </Text>
       </View>
@@ -126,8 +164,15 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
     </View>}
 
     <View style={styles.actions}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={primaryLabel} disabled={busy}
-        accessibilityState={{ disabled: busy }} onPress={primaryAction} style={[styles.primary, busy && styles.disabled]}>
+      {navigating && !moving && !arrived && safeStepIndex > 0 && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Passo anterior" disabled={busy}
+          accessibilityState={{ disabled: busy }} onPress={onPrevStep} style={[styles.stepBackButton, busy && styles.disabled]}>
+          <Text style={styles.stepBackText}>←</Text>
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={primaryA11yLabel} disabled={busy}
+        accessibilityState={{ disabled: busy }} onPress={primaryAction}
+        style={[styles.primary, isArrivalAction && !arrived && styles.primaryArrival, busy && styles.disabled]}>
         <Text style={styles.primaryText}>{primaryLabel}</Text>
       </TouchableOpacity>
       {arrived && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Novo destino" disabled={busy}
@@ -151,6 +196,7 @@ export function WazeNavigationPanel({ onChooseDestination, onCorrectPosition, on
       <TouchableOpacity accessibilityRole="button" onPress={onCorrectPosition} style={styles.secondary}><Text style={styles.secondaryText}>Corrigir posição</Text></TouchableOpacity>
       <TouchableOpacity accessibilityRole="button" onPress={onHelp} style={styles.secondary}><Text style={styles.secondaryText}>Ajuda</Text></TouchableOpacity>
       {(nav.simulationStatus === "idle" || arrived) && nav.route && !nav.routeStale && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void nav.completeNavigation()} style={styles.secondary}><Text style={styles.secondaryText}>Cheguei ao destino</Text></TouchableOpacity>}
+      {navigating && !moving && !arrived && <TouchableOpacity accessibilityRole="button" onPress={onStopNavigation} style={styles.stop}><Text style={styles.stopText}>Encerrar navegação</Text></TouchableOpacity>}
       {moving && <TouchableOpacity accessibilityRole="button" onPress={() => void nav.stopSimulation()} style={styles.stop}><Text style={styles.stopText}>Encerrar</Text></TouchableOpacity>}
       <TouchableOpacity accessibilityRole="button" onPress={nav.clearRoute} style={styles.stop}><Text style={styles.stopText}>Cancelar rota</Text></TouchableOpacity>
     </View>}
@@ -242,7 +288,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 16,
   },
+  primaryArrival: { backgroundColor: colors.success },
   primaryText: { color: colors.textOnPrimary, fontSize: 16, fontWeight: "700" },
+  stepBackButton: {
+    width: 48,
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepBackText: { color: colors.text, fontSize: 18, fontWeight: "700" },
   // Ícone sobre rótulo curto: cabe ao lado da ação principal sem quebrar "Iniciar navegação".
   accessibleChip: {
     minHeight: 52,

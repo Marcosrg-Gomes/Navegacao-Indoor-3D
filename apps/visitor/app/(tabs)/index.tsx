@@ -49,11 +49,13 @@ export default function MapScreen() {
   const [lost, setLost] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [preview, setPreview] = useState<EtapaRota | null>(null);
+  const [navigating, setNavigating] = useState(false);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
   const activeRoute = !nav.hasArrived && !!(nav.route || nav.routeLoading || nav.routeError);
   const showMap = fullMap || activeRoute || nav.hasArrived;
   const nearFavorites = directory.places.filter((place) => (preferences.data.favorites[nav.shopping?.codigo || ""] || []).includes(place.key) && directory.distances?.[place.node.id] !== undefined && directory.distances[place.node.id] <= 35);
   async function previewStep(step: EtapaRota) { await nav.selectFloor(step.piso_origem_id); setPreview(step); requestAnimationFrame(goToMap); }
-  useEffect(() => { setPreview(null); }, [nav.route, nav.hasArrived]);
+  useEffect(() => { setPreview(null); setNavigating(false); setActiveStepIndex(0); }, [nav.route, nav.hasArrived]);
 
   const params = useLocalSearchParams<{ qr?: string; token?: string; manualOrigin?: string; shopping?: string; floor?: string; locate?: string }>();
   // Ler parâmetros QR diretamente da URL do navegador.
@@ -84,6 +86,33 @@ export default function MapScreen() {
     setLocateRequest((value) => value + 1);
     const floorId = nav.positionEstimate?.floorId ?? nav.originNode?.piso_id;
     if (floorId && floorId !== nav.floor?.id) void nav.selectFloor(floorId);
+  }
+
+  function startRealNavigation() {
+    setActiveStepIndex(0);
+    setNavigating(true);
+    locate();
+  }
+
+  function stopRealNavigation() {
+    setNavigating(false);
+    setActiveStepIndex(0);
+  }
+
+  function nextRealStep() {
+    const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
+    const nextIndex = Math.min(activeStepIndex + 1, Math.max(0, steps.length - 1));
+    setActiveStepIndex(nextIndex);
+    const targetFloor = steps[nextIndex]?.piso_origem_id;
+    if (targetFloor && targetFloor !== nav.floor?.id) void nav.selectFloor(targetFloor);
+  }
+
+  function prevRealStep() {
+    const steps = nav.route?.etapas?.filter((item) => item.tipo !== "inicio") ?? [];
+    const prevIndex = Math.max(0, activeStepIndex - 1);
+    setActiveStepIndex(prevIndex);
+    const targetFloor = steps[prevIndex]?.piso_origem_id;
+    if (targetFloor && targetFloor !== nav.floor?.id) void nav.selectFloor(targetFloor);
   }
 
   const [manual, setManual] = useState(false);
@@ -177,11 +206,13 @@ export default function MapScreen() {
     routeNodes={nav.routeDisplayNodes} originNodeId={nav.originNode?.id} position={nav.positionEstimate}
     following={following && nav.simulationStatus !== "idle"} onExplore={() => setFollowing(false)}
     destinationNodeId={nav.hasArrived ? undefined : nav.destinationNodeId} onLocate={locate} locateRequest={locateRequest} hasOrigin={!!nav.originNode}
+    activeStepIndex={navigating ? activeStepIndex : undefined} navigating={navigating}
     onPoiPress={(id) => { void getPoi(id).then(setPoi).catch((cause) => setLocalError(cause.message)); }}
     fallback={nav.graph?.piso_id === nav.floor.id ? <Map2D key={nav.floor.id} compact={compact} controlsTop={compact ? activeRoute ? 90 : 75 : undefined} width={compact ? width : viewportWidth} height={surfaceHeight}
       floor={nav.floor} graph={nav.graph} routeNodes={nav.routeDisplayNodes} origin={nav.originNode} position={nav.positionEstimate}
       following={following && nav.simulationStatus !== "idle"} onExplore={() => setFollowing(false)}
       destination={nav.hasArrived ? undefined : nav.destinationNodeId} onNodePress={(node) => void inspectNode(node)}
+      activeStepIndex={navigating ? activeStepIndex : undefined} navigating={navigating}
       onLocate={locate} locateRequest={locateRequest} highlight={preview?.referencia_no_id ?? preview?.no_destino_id} />
       : <ActivityIndicator accessibilityLabel="Carregando piso" />} /> : <ActivityIndicator accessibilityLabel="Carregando piso" />;
 
@@ -317,7 +348,7 @@ export default function MapScreen() {
           <View style={styles.mobileMap} onLayout={(event) => setMobileMapSpace(Math.floor(event.nativeEvent.layout.height))}>
             {renderMap(mobileMapSpace || mobileMapHeight, true)}
             {activeRoute ? (
-              <View style={styles.mobileTop}><WazeManeuverBanner /></View>
+              <View style={styles.mobileTop}><WazeManeuverBanner navigating={navigating} currentStepIndex={activeStepIndex} /></View>
             ) : (
               <View style={styles.mobileTop} pointerEvents="box-none">
                 <View style={styles.mobileSearchRow}>
@@ -358,7 +389,17 @@ export default function MapScreen() {
 
           {/* Painel Inferior Mobile Responsivo com Suporte a Destino Pendente e Confirmação de Origem */}
           {activeRoute ? (
-            <WazeNavigationPanel onChooseDestination={() => router.push("/explore")} onCorrectPosition={() => setLost(true)} onHelp={() => setHelp(true)} />
+            <WazeNavigationPanel
+              navigating={navigating}
+              currentStepIndex={activeStepIndex}
+              onStartNavigation={startRealNavigation}
+              onStopNavigation={stopRealNavigation}
+              onNextStep={nextRealStep}
+              onPrevStep={prevRealStep}
+              onChooseDestination={() => router.push("/explore")}
+              onCorrectPosition={() => setLost(true)}
+              onHelp={() => setHelp(true)}
+            />
           ) : nav.simulationStatus === "arrived" && !nav.hasArrived ? (
             <View testID="arrival-notice" style={styles.mobileBottom} accessibilityRole="alert">
               <Text accessibilityRole="header" style={styles.mobileBottomTitle}>

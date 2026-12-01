@@ -15,7 +15,7 @@ import { SceneLabels } from "./SceneLabels.web";
 import { MapLegend, MapToolbar } from "./MapToolbar";
 import { WalkCamera } from "./WalkCamera.web";
 import { sceneHeadingDirection, sceneTransform, sceneYawForDirection } from "./sceneTransform";
-import { markerHeading, type MapOrientation } from "./navigationOrientation";
+import { headingFromStepIndex, markerHeading, stepPositionForIndex, type MapOrientation } from "./navigationOrientation";
 import { useMapOrientation } from "@/hooks/useMapOrientation";
 import { colors } from "@/constants/colors";
 import { FollowRouteButton, MapControls } from "./MapControls";
@@ -43,16 +43,23 @@ function Viewport({ model, props, orientation, command, onView, previewNext }: {
     return () => gl.domElement.removeEventListener("webglcontextlost", lost);
   }, [gl]);
   useEffect(() => { if (floor) callbacks.current.onReady(); else callbacks.current.onError("Piso ausente no catálogo 3D."); }, [floor, model]);
-  useEffect(() => { invalidate(); }, [props.position?.x, props.position?.y, props.position?.floorId, orientation, invalidate]);
+  useEffect(() => { invalidate(); }, [props.position?.x, props.position?.y, props.position?.floorId, orientation, invalidate, props.activeStepIndex, props.navigating]);
   if (!floor) return null;
   // A câmera segue a orientação 0°/180°; a seta acompanha o trecho atual (vertical ou horizontal).
-  const markerYaw = sceneYawForDirection(sceneHeadingDirection(floor, markerHeading(props.routeNodes, props.floorId, props.position)));
+  const isRealNav = props.navigating && props.activeStepIndex !== undefined && props.activeStepIndex >= 0;
+  const markerPos = isRealNav
+    ? stepPositionForIndex(props.routeNodes, props.floorId, props.activeStepIndex!)
+    : (props.position?.floorId === floor.piso_id ? props.position : null);
+  const markerHeadingDeg = isRealNav
+    ? headingFromStepIndex(props.routeNodes, props.floorId, props.activeStepIndex!)
+    : markerHeading(props.routeNodes, props.floorId, props.position);
+  const markerYaw = sceneYawForDirection(sceneHeadingDirection(floor, markerHeadingDeg));
   return <>
     <color attach="background" args={[colors.bg]} />
     <ambientLight intensity={1.7} /><directionalLight position={[15, 45, 20]} intensity={2.2} />
     <ScenePois model={model} scene={props.scene} floor={floor} origin={props.originNodeId} destination={props.destinationNodeId} highlight={props.previewStep?.referencia_no_id ?? undefined} onPoiPress={props.onPoiPress} />
-    <SceneRoute nodes={props.routeNodes} floor={floor} position={props.position} />
-    {props.position?.floorId === floor.piso_id && <group name="NAV_POSITION" position={sceneTransform(floor, props.position.x, props.position.y)}
+    <SceneRoute nodes={props.routeNodes} floor={floor} position={props.position} activeStepIndex={isRealNav ? props.activeStepIndex : undefined} />
+    {markerPos && <group name="NAV_POSITION" position={sceneTransform(floor, markerPos.x, markerPos.y)}
       rotation={[0, markerYaw, 0]}>
       <mesh position={[0, .11, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={18}>
         <circleGeometry args={[1.6, 40]} /><meshBasicMaterial color={colors.primary} transparent opacity={.16} depthTest={false} />

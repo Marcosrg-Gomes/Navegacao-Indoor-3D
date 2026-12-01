@@ -22,5 +22,7 @@ export type SceneMapProps = {
   onLocate: () => void;
   locateRequest: number;
   hasOrigin: boolean;
+  activeStepIndex?: number;
+  navigating?: boolean;
   fallback: ReactNode;
 };
