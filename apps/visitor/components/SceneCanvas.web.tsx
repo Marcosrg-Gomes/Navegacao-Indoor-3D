@@ -19,6 +19,11 @@ import { bearingBetween, snapOrientation, headingToNextRouteNode, routeOrientati
 import { colors } from "@/constants/colors";
 import { FollowRouteButton, MapControls } from "./MapControls";
 
+/**
+ * Renderizador 3D exclusivo da web. Consome o catálogo validado pela API e
+ * libera recursos WebGL ao trocar de modelo ou desmontar. Android e iOS usam
+ * mapa 2D, portanto Three.js não entra no caminho nativo.
+ */
 type Props = SceneMapProps & { scene: Scene; onReady: () => void; onProgress: (value: number) => void; onError: (message: string) => void };
 
 const navigationArrow = new Shape();

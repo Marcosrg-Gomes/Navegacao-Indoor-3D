@@ -5,6 +5,8 @@ from secrets import compare_digest
 
 settings = get_settings()
 
+# Dependência compartilhada por todos os routers administrativos: evita que uma
+# rota de escrita aplique uma regra de autenticação diferente das demais.
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 def verify_api_key(api_key: str = Security(api_key_header)) -> str:

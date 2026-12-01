@@ -39,6 +39,12 @@ import { requestSimulationRoute } from "@/positioning/rerouting";
 
 export type { LocationSource } from "@/positioning/types";
 
+/**
+ * Estado da jornada do visitante. Centraliza QR → rota → simulação → chegada
+ * para que telas diferentes não disputem a origem ou reconstruam a rota. A API
+ * continua sendo a autoridade para grafo, distância e instruções; o contexto
+ * apenas coordena a apresentação desses dados durante a sessão.
+ */
 type NavigationContextValue = {
   loading: boolean;
   error: string | null;

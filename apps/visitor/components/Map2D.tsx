@@ -31,6 +31,11 @@ function routeOrientationFor(floorId: number, position: PositionEstimate | null 
 
 const NORTH_UP: MapOrientation = 0;
 
+/**
+ * Casca interativa da planta SVG. Zoom, deslocamento e acompanhamento são
+ * estado visual local: nenhum gesto altera coordenadas físicas ou recalcula a
+ * rota. A orientação vem da rota da API e é compartilhada com a cena 3D.
+ */
 export function Map2D({ width, height, floor, graph, routeNodes, origin, position, following, onExplore, compact, controlsTop, destination, highlight, pins, onNodePress, onLocate, locateRequest }: {
   width: number; height: number; floor: Piso; graph: GraphResponse; routeNodes: NoRota[];
   origin: No | null; destination?: number; onNodePress: (node: No) => void; onLocate: () => void; locateRequest: number;

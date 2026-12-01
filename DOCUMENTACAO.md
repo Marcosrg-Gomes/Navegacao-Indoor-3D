@@ -1,590 +1,228 @@
-# Documentação Técnica — Navegação Indoor 3D
+# Guia técnico completo — Navegação Indoor 3D
 
-Este arquivo descreve a estrutura completa do repositório, todos os diretórios de código-fonte, caminhos principais, responsabilidades de cada módulo e como o sistema se comunica.
+Este é o ponto de entrada técnico do monorepo: explica funcionalidades, caminhos,
+arquitetura, API, execução, validação e publicação. O [README](README.md) contém
+o roteiro funcional; os documentos especializados em `docs/` aprofundam cada tema.
 
-> **Regra de ouro:** não apague nada desta documentação sem entender primeiro para que serve cada caminho. Código-fonte está em `apps/`, `services/api/`, `packages/` e `assets/`. Qualquer outro arquivo na raiz que não seja de configuração (`README.md`, `AGENTS.md`, `.gitignore`, `.env.example`, etc.) é artefato descartável (log, evidência de teste, script de captura, prompt temporário) e pode ser removido sem afetar o sistema.
+## 1. Objetivo e funcionalidades
 
----
+O sistema orienta visitantes de um mini shopping por plantas 2D e maquete 3D. A
+API é a fonte de verdade para identidades, disponibilidade, QR Codes, grafo e
+rotas. O Blender é a fonte das posições físicas e da geometria publicada.
 
-## 1. Visão geral da arquitetura
+O visitante pode:
 
-| Camada | Tecnologia | Responsabilidade |
-|--------|-----------|------------------|
-| **API** | FastAPI (Python) | Fonte de verdade: destinos, QR Codes, grafo, rotas, navegação, administração |
-| **Visitante** | Expo (React Native) + Web | App mobile/web do visitante: mapa 2D/3D, busca, navegação simulada, chegada |
-| **Admin** | React + Vite | Painel de administração: cadastro de pisos, nós, arestas, lojas, QR Codes, histórico |
-| **Modelo 3D** | Blender 4.5.14 LTS | Geração procedural da maquete (GLB), catálogo de cenas e plantas SVG |
-| **Contrato espacial** | JSON Schema + Python validador | Valida vínculos e conectividade do catálogo antes de publicar |
+- definir a origem por QR Code ou escolha manual;
+- buscar lojas e serviços por nome, categoria, piso e disponibilidade;
+- receber rota com distância, instruções e transições entre pisos;
+- selecionar rota sem escadas, excluindo escadas e escadas rolantes;
+- simular o deslocamento, pausar, recalcular e confirmar a chegada;
+- usar 2D em todas as plataformas e 3D somente na web;
+- guardar favoritos, recentes e preferência de ajuda no dispositivo, sem salvar
+  posição ou credenciais.
 
-A API expõe estáticos (visitante e admin) e o banco de dados é criado temporário a cada execução da demonstração (`mini_server.py`), não alterando bancos existentes.
+O administrador pode manter shoppings, pisos, nós, arestas, categorias, lojas e
+QR Codes; validar grafo e catálogo espacial; e consultar auditoria e diagnósticos.
 
----
+## 2. Arquitetura e contrato de dados
 
-## 2. Estrutura de diretórios na raiz
-
-```
-Navegacao-Indoor-3D/                     # raiz do monorepo
-├── README.md                            # documentação principal do projeto
-├── AGENTS.md                            # diretrizes de trabalho para agentes
-├── DOCUMENTACAO.md                      # este arquivo (estrutura completa)
-├── Rodar.md                             # guia de execução local dos comandos
-├── .gitignore                           # arquivos/pastas ignorados pelo Git
-├── .env.example                         # exemplo de variáveis de ambiente (não versionar .env)
-├── package.json / package-lock.json     # dependência local apenas para captura de telas (Playwright)
-├── requirements.txt                     # dependências Python da API
-├── Caddyfile                            # proxy reverso (opcional)
-├── apps/                                # aplicações frontend (visitante e admin)
-├── services/                            # serviços backend (API)
-├── packages/                            # pacotes compartilhados (Blender, contrato espacial)
-├── assets/                              # modelos 3D, QR codes e plantas
-├── docs/                                # documentação detalhada (arquitetura, validação, integração)
-├── evidence/                            # (descartável) artefatos e capturas de testes E2E
-├── historico/                           # (descartável) relatórios antigos de lotes
-├── node_modules/                        # (descartável) dependências Node instaladas
-├── .venv/                               # (descartável) ambiente virtual Python
-├── .alethe, .codex, .devin, .hermes, .kiro, .qwen, .windsurf, .work  # (descartável) pastas de agentes/IA
-├── orchestrations/, skills/, tasks/     # (descartável) orquestração de agentes
-├── PROMPT_*.md                          # (descartável) prompts temporários de correção
-├── PLANO_TESTES.md, TESTES_PLANO.md     # (descartável) planos de teste temporários
-├── EVIDENCIAS_BANCA.md                  # (descartável) evidências para banca
-├── locustfile.py                        # (descartável) teste de carga
-└── *.log                                # (descartável) logs do servidor
+```text
+Blender + catálogo versionado
+        │ GLB, plantas SVG, âncoras, códigos e coordenadas
+        ▼
+assets/models/mini-shopping ──► publish_scene.py ──► static/models (gerado)
+                                                        │
+Visitante (Expo) ───────── /api público ───────────────┼──► FastAPI + SQLAlchemy
+Admin (React/Vite) ─────── /api/admin autenticado ─────┘       │
+                                                                ▼
+                                                       SQLite temporário ou MySQL
 ```
 
----
+1. O frontend não é dono de coordenadas físicas nem IDs numéricos.
+2. O catálogo associa modelo, códigos estáveis, âncoras e pisos.
+3. A API calcula a rota no grafo atual; o cliente somente a apresenta.
+4. O publicador valida catálogo, GLB, códigos, coordenadas e conectividade antes
+   de disponibilizar uma cena.
+5. Uma falha ou divergência 3D mantém o mapa 2D e as instruções disponíveis.
 
-## 3. apps/ — aplicações frontend
+Contrato detalhado: [docs/arquitetura-integracao.md](docs/arquitetura-integracao.md).
 
-### 3.1 apps/visitor (Expo / React Native / Web)
+## 3. Mapa do repositório
 
-```
-apps/visitor/
-├── package.json                         # Expo 52, React 18, Three.js, React Three Fiber, etc.
-├── app/                                 # rotas do Expo Router (sistema de navegação por arquivos)
-│   ├── _layout.tsx                      # layout raiz
-│   └── (tabs)/                          # abas inferiores do app visitante
-│       ├── _layout.tsx                  # layout das abas
-│       ├── index.tsx                    # tela inicial do mapa (seleção de origem/destino)
-│       ├── map.tsx                      # mapa 2D/3D
-│       ├── explore.tsx                  # busca de destinos, filtros, categorias
-│       └── scan.tsx                     # leitura de QR Code
-├── components/                          # componentes compartilhados
-│   ├── AccessibleSheet.tsx              # sheet acessível (foco, teclado, Escape)
-│   ├── AppText.tsx                      # componente de texto base
-│   ├── DesignSystem.tsx                 # tokens de cor, botões, inputs do sistema de design
-│   ├── directoryDesign.ts               # estilos do diretório de lojas
-│   ├── DirectoryMap.tsx                 # mapa do diretório de lojas
-│   ├── DirectorySkeleton.tsx            # placeholder de carregamento do diretório
-│   ├── FloorMap.tsx                     # mapa 2D SVG de um piso (seta, nós, rótulos)
-│   ├── FloorSwitcher.tsx                # seletor de piso (térreo / mezanino)
-│   ├── FocusStyles.tsx / FocusStyles.web.tsx  # estilos de foco visível
-│   ├── IntentHome.tsx                   # intenção de voltar para a entrada
-│   ├── Map2D.tsx                        # componente de mapa 2D com gestos e acompanhamento
-│   ├── MapControls.tsx                  # controles de zoom, reset, localizar
-│   ├── MapGestureSurface.*              # superfície de gestos (arrasto, pinça) por plataforma
-│   ├── MapHelp.tsx                      # ajuda contextual do mapa
-│   ├── MapToolbar.tsx                   # barra de ferramentas do mapa
-│   ├── mapViewport.ts                   # cálculo de viewport, zoom, enquadramento
-│   ├── navigationOrientation.ts         # orientação 0°/180° (padrão Waze) — 2D e 3D
-│   ├── OrientationPicker.tsx            # seletor de orientação/posição
-│   ├── PlaceIdentity.tsx                # identidade visual de um local (código, logo, cor)
-│   ├── planOrientation.ts               # orientação da planta SVG
-│   ├── PoiDetails.tsx                   # detalhes de ponto de interesse (loja/serviço)
-│   ├── PoiStatus.tsx                    # status operacional (aberto/fechado/manutenção)
-│   ├── remainingRoute.ts                # cálculo de rota restante
-│   ├── RouteGuide.tsx                   # guia de rota passo a passo
-│   ├── RouteOverlay.tsx                 # sobreposição da rota no mapa 2D
-│   ├── SavedPlacesSheet.tsx             # sheet de lugares salvos (favoritos)
-│   ├── SceneCanvas.web.tsx              # render 3D com React Three Fiber (web)
-│   ├── SceneControls.web.tsx            # controles da câmera 3D (OrthographicCamera)
-│   ├── SceneLabels.web.tsx              # rótulos 3D dos pontos de interesse
-│   ├── SceneMap.native.tsx / SceneMap.tsx / SceneMap.web.tsx  # mapa 3D por plataforma
-│   ├── SceneMap.types.ts                # tipos TypeScript da cena 3D
-│   ├── ScenePois.tsx                    # render de POIs na cena 3D
-│   ├── SceneRoute.tsx                   # render da rota na cena 3D
-│   ├── sceneTransform.ts                # transformação de coordenadas planta ↔ 3D
-│   ├── SearchBar.tsx                    # barra de busca
-│   ├── SearchResultList.tsx             # lista de resultados de busca
-│   ├── sheetPortal.native.tsx / sheetPortal.tsx  # portal de sheet por plataforma
-│   ├── VisitorTabBar.tsx                # barra de navegação inferior do visitante
-│   ├── WalkCamera.web.tsx               # câmera de caminhada prévia 3D
-│   ├── WayfindingIcon.tsx               # ícones de orientação (setas, manobras)
-│   └── WazeNavigationPanel.tsx          # painel de navegação estilo Waze (próximo passo)
-├── constants/                           # constantes (tipografia IBM Plex Sans, cores)
-├── context/                             # contextos React (NavigationContext, VisitorPreferences, VisitPlan)
-├── hooks/                               # hooks personalizados (useDirectory, useMapOrientation, etc.)
-├── positioning/                         # estimativa de posição (QR, simulação, chegada)
-├── scripts/                             # scripts de build e cópia de assets (Draco, etc.)
-├── services/                            # serviços de API do visitante (api.ts, etc.)
-├── types/                               # tipos TypeScript compartilhados
-├── .expo/                               # (descartável) cache do Expo
-├── .test-tmp/                           # (descartável) temporário de teste
-├── dist-native/                         # (descartável) build nativo Android/iOS
-└── node_modules/                        # (descartável) dependências Node
-```
-
-**Responsabilidade do visitante:**
-- Exibir mapa 2D (SVG) e 3D (Three.js/React Three Fiber) do shopping
-- Ler QR Code para definir origem
-- Buscar destinos por nome, categoria, piso, funcionamento, distância
-- Traçar rotas com navegação simulada passo a passo
-- Suportar modo acessível (sem escadas, elevador entre pisos)
-- Salvar favoritos e recentes (AsyncStorage, por código do shopping)
-- Exibir painel de navegação estilo Waze com "Próximo passo" e "Cheguei ao destino"
-
-### 3.2 apps/admin (React / Vite)
-
-```
-apps/admin/
-├── package.json                         # React 18, Vite, React Router, etc.
-├── src/
-│   ├── main.tsx                         # ponto de entrada
-│   ├── App.tsx                          # app principal com rotas
-│   ├── api.ts                           # cliente de API do admin
-│   ├── services/api.ts                  # serviços de chamada à API
-│   ├── types.ts                         # tipos TypeScript
-│   ├── ui.tsx                           # componentes de UI base
-│   ├── styles.css                       # estilos globais
-│   ├── toast.ts                         # notificações toast
-│   ├── vite-env.d.ts                    # tipos do Vite
-│   ├── components/                      # componentes reutilizáveis
-│   │   ├── FormField.tsx
-│   │   ├── Icon.tsx
-│   │   ├── Modal.tsx
-│   │   └── QrCodeViewer.tsx
-│   └── pages/                           # páginas do painel
-│       ├── Login.tsx                    # login de administrador
-│       ├── Dashboard.tsx                # dashboard geral
-│       ├── Shoppings.tsx                # gerenciamento de shoppings
-│       ├── Floors.tsx                   # gerenciamento de pisos
-│       ├── Nodes.tsx                    # gerenciamento de nós (pontos)
-│       ├── Edges.tsx                    # gerenciamento de arestas (trechos)
-│       ├── Categories.tsx               # gerenciamento de categorias
-│       ├── Stores.tsx                   # gerenciamento de lojas
-│       ├── QRCodes.tsx                  # gerenciamento de QR Codes
-│       ├── GraphEditor.tsx              # editor visual do grafo
-│       ├── SceneValidation.tsx          # validação da cena 3D
-│       ├── Audit.tsx                    # histórico e falhas (auditoria)
-│       └── Validation.tsx               # validações diversas
-├── public/                              # assets públicos
-├── node_modules/                        # (descartável)
-└── tests/                               # testes E2E Playwright do admin
-```
-
-**Responsabilidade do admin:**
-- Autenticação de administrador (`X-Audit-Reason` obrigatório para escritas)
-- CRUD de shoppings, pisos, nós, arestas, categorias, lojas, QR Codes
-- Editor visual do grafo de navegação
-- Validação da cena 3D (contrato espacial)
-- Histórico de auditoria (quem, quando, o quê alterou)
-- Servido em `/admin/` pela API
-
----
-
-## 4. services/api (FastAPI)
-
-```
-services/api/
-├── requirements.txt                     # dependências Python
-├── mini_server.py                       # servidor descartável (SQLite temporário, porta 8766)
-├── audit_server.py                      # servidor antigo (porta 8765)
-├── seed.py                              # seed antiga (não usada para Mini Shopping)
-├── seed_mini_shopping.py                # seed do Mini Shopping (22 lojas, 4 banheiros, entrada)
-├── publish_scene.py                     # publicação do catálogo (valida vínculos/conectividade)
-├── seed_database.py                     # seed de banco de teste
-├── app/
-│   ├── __init__.py
-│   ├── main.py                          # aplicação FastAPI, rotas principais
-│   ├── config.py                        # configuração (variáveis de ambiente, rate limits)
-│   ├── database.py                      # SQLAlchemy, engine, sessão
-│   ├── migrations.py                    # migrations do schema
-│   ├── scene_contract.py                # validador de contrato espacial
-│   ├── static_spa.py                    # servir estáticos (visitante/admin) como SPA
-│   ├── auth.py                          # autenticação (API keys, admin)
-│   ├── codes.py                         # códigos de erro e resposta
-│   ├── models/                          # modelos SQLAlchemy
-│   │   ├── aresta.py, piso.py, no.py, shopping.py, categoria.py, loja.py, qr_code.py, auditoria.py
-│   ├── routers/                         # roteadores da API
-│   │   ├── public.py                    # rotas públicas (QR, rota, busca, scene)
-│   │   └── admin.py                     # rotas administrativas (CRUD, auditoria)
-│   ├── schemas/                         # schemas Pydantic (entrada/saída da API)
-│   ├── services/                        # lógica de negócio
-│   │   ├── navigation.py, navigation_state.py, scenes.py, auditoria.py, diagnostics.py,
-│   │   │   opening_hours.py, uploads.py
-│   ├── static/                          # arquivos estáticos publicados (build do visitante/admin)
-│   │   ├── admin/                       # build do painel admin (index.html, assets, fontes)
-│   │   ├── visitor/                     # build do app visitante (index.html, assets)
-│   │   ├── models/                      # GLB, catálogo JSON, plantas SVG, Draco decoder
-│   │   └── plantas/                     # imagens de plantas dos lojas
-│   └── tests/                           # testes de integração da API (pytest)
-├── tests/                               # (descartável) outros testes
-├── .pytest_cache/, __pycache__/         # (descartável)
-└── evidence/                            # (descartável) evidências de teste
-```
-
-**Endpoints principais da API:**
-- `GET /shoppings` — listar shoppings
-- `GET /shoppings/{id}/floors` — listar pisos
-- `GET /floors/{id}/graph` — grafo de um piso (nós e arestas)
-- `POST /routes` — calcular rota (origem, destino, acessível)
-- `GET /pois` / `GET /pois/{id}` — pontos de interesse (lojas/serviços)
-- `GET /qr-codes/{token}` — resolver QR Code → nó de origem
-- `GET /shoppings/{id}/scene` — cena 3D (catálogo)
-- `GET /shoppings/{id}/navigation-state` — estado de navegação (revisão, ativo)
-- `POST /routes/distances` — distâncias calculadas pela API
-
----
-
-## 5. packages/ — pacotes compartilhados
-
-### 5.1 packages/shopping-3d (Blender)
-
-Gerador procedural da maquete 3D do shopping. Produz:
-- `mini-shopping-v1.glb` / `mini-shopping-v2.glb` — modelos 3D
-- `scene-catalog-v1.json` / `scene-catalog-v2.json` — catálogo de cenas
-- `terreo-v*.svg` / `mezanino-v*.svg` — plantas SVG dos pisos
-
-Diretórios:
-- `architecture/`, `areas/`, `cameras/`, `furniture/`, `lighting/`, `renders/`, `scripts/`, `stores/`, `utils/`, `tests/`
-
-### 5.2 packages/scene-contract
-
-Validador compartilhado sem dependências. Valida vínculos e conectividade do catálogo espacial antes de publicar na API.
-
----
-
-## 6. assets/ — modelos 3D e QR codes
-
-```
+```text
+apps/
+  visitor/                 Aplicativo Expo/React Native (web, Android e iOS)
+  admin/                   Painel React/Vite e testes E2E Playwright
 assets/
-├── models/mini-shopping/                # GLB, catálogo JSON, plantas SVG produzidos pelo Blender
-├── qr/                                  # sete QR Codes portáteis (tokens) e folha para impressão
+  models/mini-shopping/    GLB, catálogo e plantas canônicos versionados
+  qr/                      QR Codes portáteis e folha de impressão
+docs/                      Arquitetura, regras, validações e material acadêmico
+packages/
+  scene-contract/          Schema e validações do contrato espacial
+  shopping-3d/             Gerador e validações Blender
+services/api/
+  app/                     FastAPI, modelos, schemas, roteadores e serviços
+  tests/                   Testes de integração e unidade da API
+  mini_server.py           Demonstração isolada com SQLite temporário
+  publish_scene.py         Publicação validada de cena candidata
+README.md                  Visão funcional e operação principal
+Rodar.md                   Comandos locais por cenário
+AGENTS.md                  Regras de contribuição e proteção do projeto
 ```
 
----
+### Visitante — `apps/visitor`
 
-## 7. docs/ — documentação detalhada
+| Caminho | Responsabilidade |
+|---|---|
+| `app/` | Rotas Expo Router: mapa, explorar, QR e layouts. |
+| `components/Map2D.tsx`, `FloorMap.tsx` | Planta SVG, rota, marcador, zoom, pan e acompanhamento. |
+| `components/Scene*.web.tsx` | Cena Three.js, rota, POIs e rótulos no navegador. |
+| `components/navigationOrientation.ts` | Orientação compartilhada 0°/180° para 2D e 3D. |
+| `components/RouteGuide.tsx`, `WazeNavigationPanel.tsx` | Instruções e estados da navegação simulada. |
+| `context/NavigationContext.tsx` | Origem, destino, rota, revisão e simulação. |
+| `context/VisitorPreferences.tsx` | Favoritos, recentes e ajuda local. |
+| `hooks/` e `positioning/` | Consulta, acessibilidade, orientação e estimativa de posição. |
+| `services/api.ts` | Cliente público da API. |
 
-| Arquivo | Conteúdo |
-|---------|----------|
-| `arquitetura-integracao.md` | Arquitetura e decisões de integração |
-| `coordenadas-e-ancoras.md` | Coordenadas, passarelas e âncoras |
-| `publicacao-modelo-3d.md` | Geração e publicação do GLB |
-| `referencias.md` | Origem dos módulos e referências |
-| `validacao-integracao.md` | Evidências e limitações da validação |
-| `validacao-ux-visitante.md` | Validação de chegada e interface do visitante |
-| `teste-fisico-visitante.md` | Roteiro de teste em aparelhos físicos |
-| `plano-integracao.md` | Plano de integração fornecido |
-| `plano-implementacao-simulacao.md` | Plano de navegação simulada |
-| `melhorias-front-end.md` | Melhorias de front-end |
-| `requisitos-e-regras.md` | Requisitos, regras e critérios de aceite |
-| `validacao-regras-negocio.md` | Validação das regras de negócio |
-| `validacao-layout-acessibilidade.md` | Validação de layout e acessibilidade |
-| `validacao-final-2026-11-26.md` | Validação final |
-| `VALIDACAO_DISPOSITIVOS_FISICOS.md` | Validação em dispositivos físicos |
-| `wayfinding-ux.md` | Matriz de 20 melhorias de UX de wayfinding |
-| `seguranca.md` | Segurança |
-| `tcc_facts.json` | Fatos do TCC |
-| `TCC_SYNC.md` | Sincronização TCC |
-| `api-erros.md` | Erros da API |
+### Administração — `apps/admin`
 
----
+| Caminho | Responsabilidade |
+|---|---|
+| `src/App.tsx` | Rotas e estrutura principal do painel. |
+| `src/api.ts`, `src/services/api.ts` | Cliente autenticado da API administrativa. |
+| `src/pages/` | Dashboard, lojas, categorias, pisos, nós, arestas, QR, grafo, cena, validação e auditoria. |
+| `src/components/` | Campos, modal, ícones e visualizador de QR. |
+| `tests/` | Cenários Playwright de API, navegação, acessibilidade e regras de negócio. |
 
-## 8. Arquivos na raiz — o que manter e o que é descartável
+### API — `services/api`
 
-### Manter (essenciais)
-```
-README.md          # documentação principal
-AGENTS.md          # diretrizes de trabalho
-DOCUMENTACAO.md    # este arquivo (estrutura completa)
-Rodar.md           # guia de execução local
-.gitignore         # regras do Git
-.env.example       # exemplo de variáveis de ambiente (não valores reais)
-package.json       # dependência local para captura de telas
-requirements.txt   # dependências Python da API
-Caddyfile          # proxy reverso (opcional, se usado)
-```
+| Caminho | Responsabilidade |
+|---|---|
+| `app/main.py` | Monta `/api`, `/api/admin`, `/static`, `/admin` e o visitante. |
+| `app/routers/public.py` | Endpoints públicos de shopping, grafo, POI, QR, rota e cena. |
+| `app/routers/admin.py` | Sessão, auditoria, validações e CRUD administrativo. |
+| `app/services/navigation.py` | Motor de rotas, inclusive modo acessível. |
+| `app/services/scenes.py` | Leitura e inspeção da cena publicada. |
+| `app/models/` e `app/schemas/` | Entidades SQLAlchemy e contratos Pydantic. |
+| `app/auth.py` | Validação de chave administrativa. |
+| `app/static_spa.py` | Fallback SPA para builds publicados. |
 
-### Descartável (pode ser removido sem afetar o sistema)
-```
-evidence/          # artefatos de testes E2E (já no .gitignore como evidence/*-artifacts/)
-historico/         # relatórios antigos de lotes
-*.log              # logs do servidor (err.log, out.log, server_output*.log)
-PROMPT_*.md        # prompts temporários de correção
-PLANO_TESTES.md    # plano de teste temporário
-TESTES_PLANO.md    # plano de teste temporário
-EVIDENCIAS_BANCA.md# evidências para banca
-locustfile.py      # teste de carga (não é do núcleo do sistema)
-scripts/capturar-*.* # scripts de captura de tela (descartáveis)
-*.pyc, __pycache__/, .pytest_cache/, .ruff_cache/  # cache Python
-node_modules/      # dependências Node instaladas
-.venv/             # ambiente virtual Python
-.expo/             # cache do Expo
-dist-native/       # build nativo descartável
-.alethe, .codex, .devin, .hermes, .kiro, .qwen, .windsurf, .work  # pastas de agentes/IA
-orchestrations/, skills/, tasks/  # orquestração de agentes (descartável)
-opencode.json e variantes  # configuração de agente (descartável para o repositório)
-```
+### Cena e contrato
 
----
+- `packages/shopping-3d/`: modelagem, exportação, validação geométrica e render Blender.
+- `packages/scene-contract/`: contrato espacial compartilhado e independente do app.
+- `assets/models/mini-shopping/`: fonte canônica dos artefatos versionados.
+- `assets/qr/`: tokens QR independentes de domínio, apropriados para impressão.
+- `services/api/app/static/`: saída gerada; nunca editar manualmente.
 
-## 9. Como o sistema se comunica (fluxo de navegação)
+## 4. API
 
-1. **Visitante** abre o app → `http://127.0.0.1:8766/?qr=MINI-ENTRADA-PRINCIPAL`
-2. API resolve o QR Code → retorna o nó de origem e piso
-3. Visitante escolhe um destino em **Explorar** → API calcula a rota (`POST /routes`)
-4. Mapa exibe a rota com seta indicando o trecho atual (vertical/horizontal)
-5. Visitante toca **"Iniciar navegação"** → modo navegação simulada ativa
-6. Painel Waze mostra **"Próximo passo"** → ao tocar, `activeStepIndex` avança e a seta atualiza
-7. Ao chegar, visitante toca **"Cheguei ao destino"** → loja vira a nova origem
-8. Toda escrita administrativa exige `X-Audit-Reason` (3–240 caracteres)
+Todos os endpoints são montados por `app/main.py`. A página OpenAPI da instância
+em execução é a fonte atualizada de schemas e exemplos.
 
----
+### Público — prefixo `/api`
 
-## 10. Variáveis de ambiente (documentadas em `.env.example`)
+| Método | Caminho | Finalidade |
+|---|---|---|
+| `POST` | `/diagnostics/events` | Registra diagnóstico permitido pelo visitante. |
+| `GET` | `/shoppings`, `/shoppings/{id}` | Consulta shoppings ativos. |
+| `GET` | `/shoppings/{id}/floors` | Lista pisos. |
+| `GET` | `/shoppings/{id}/navigation-state` | Obtém revisão e disponibilidade da navegação. |
+| `GET` | `/shoppings/{id}/scene` | Obtém catálogo de cena validado. |
+| `GET` | `/floors/{id}/graph` | Obtém nós e arestas desenháveis. |
+| `POST` | `/routes` | Calcula rota e instruções. |
+| `GET` | `/routes/distances` | Calcula distâncias desde uma origem. |
+| `GET` | `/pois`, `/pois/{id}` | Lista ou detalha locais públicos. |
+| `GET` | `/qr-codes/{token}` | Resolve QR em uma origem. |
 
-| Variável | Descrição |
-|----------|-----------|
-| `DATABASE_URL` | URL do banco de dados (MySQL em produção, SQLite em demo) |
-| `ADMIN_API_KEY` | Chave de administrador (mínimo 32 caracteres) |
-| `SECRET_KEY` | Chave secreta da aplicação |
-| `ADMIN_API_KEYS` | JSON associando identificadores a chaves diferentes (mínimo 16 chars) |
-| `EXPO_PUBLIC_API_URL` | URL da API acessível pela rede (dispositivo físico) |
-| `ROUTES_RATE_LIMIT` | Limite de requisições de rota por 60s |
-| `ROUTE_DISTANCES_RATE_LIMIT` | Limite de requisições de distância por 60s |
-| `DIAGNOSTICS_RATE_LIMIT` | Limite de diagnósticos por 60s |
+### Administração — prefixo `/api/admin`
 
-> Nunca coloque valores reais de `DATABASE_URL`, `ADMIN_API_KEY` ou `SECRET_KEY` no Git. Use apenas `.env.example`.
+| Grupo | Caminhos principais |
+|---|---|
+| Sessão e auditoria | `/session`, `/audit`, `/audit/{id}/restore`, `/diagnostics` |
+| Validação | `/graph/validate`, `/shoppings/{id}/scene/validation` |
+| CRUD | `/shoppings`, `/floors`, `/nodes`, `/edges`, `/stores`, `/categories`, `/qr-codes` |
+| Planta | `POST /floors/{id}/upload-planta` |
 
----
+Escritas administrativas exigem autenticação e justificativa de auditoria. Nunca
+registre chaves, tokens ou conteúdo de `.env` em documentação ou no Git.
 
-## 11. Comandos principais
+## 5. Execução local
+
+Pré-requisitos: Python 3.11+, Node.js 22+, npm e Blender 4.5.14 LTS apenas para
+regenerar a cena.
 
 ```powershell
-# Instalar dependências
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r services/api/requirements.txt ruff
 npm ci --prefix apps/visitor
 npm ci --prefix apps/admin
-
-# Gerar estáticos (visitante + admin)
 npm run build:web --prefix apps/visitor
 npm run build --prefix apps/admin
-
-# Iniciar API (demonstração isolada, porta 8766)
 .\.venv\Scripts\python.exe services/api/mini_server.py --port 8766
-
-# Acessar
-Visitante: http://127.0.0.1:8766/?qr=MINI-ENTRADA-PRINCIPAL
-Admin:     http://127.0.0.1:8766/admin/
-
-# Testes da API
-.\.venv\Scripts\python.exe -m pytest services/api/tests -q
-
-# Testes E2E (admin, requer API rodando)
-$env:AUDIT_URL = 'http://127.0.0.1:8766'
-npm run test:e2e --prefix apps/admin -- --project=chromium
 ```
 
----
+- Visitante: `http://127.0.0.1:8766/?qr=MINI-ENTRADA-PRINCIPAL`
+- Administração: `http://127.0.0.1:8766/admin/`
+- OpenAPI: `http://127.0.0.1:8766/docs`
 
-## 12. Regras de navegação (regra única para 2D e 3D)
+`mini_server.py` usa SQLite temporário. Para desenvolvimento persistente, siga
+[Rodar.md](Rodar.md) e `services/api/.env.example`.
 
-- A planta e a câmera 3D só assumem **0°** (norte para cima) ou **180°**
-- A orientação é decidida pelo percurso à frente no piso atual
-- Se o caminho seguinte desce na planta, ela vira 180° para o deslocamento ser sempre de baixo para cima
-- Histerese: curvas laterais nunca giram o mapa; só inversão clara troca 0° ↔ 180°
-- A seta de posição acompanha o trecho imediato (`markerHeading`)
-- A planta 2D não gira nas curvas; a rota encolhe conforme a posição avança
-- No 3D, o azimute da câmera fica travado na mesma orientação (arrasto com botão direito só inclina)
-
----
-
----
-
-## 13. Banco de dados — MySQL é o banco principal (produção)
-
-**Pergunta provável do professor:** "O banco de dados principal é MySQL? Todas as alterações ficam salvas nele?"
-
-**Resposta:** **Sim.** O banco de dados principal em produção é **MySQL**, conforme definido em:
-
-- `services/api/app/config.py` linha 9: `"DATABASE_URL": "mysql+pymysql://root:password@localhost:3306/navegacao_indoor"`
-- `services/api/app/database.py`: usa `create_engine(settings.DATABASE_URL)` do SQLAlchemy
-
-### Como funciona o banco em cada ambiente:
-
-| Ambiente | Banco de dados | Onde fica | Usado para |
-|----------|---------------|-----------|------------|
-| **Produção** | **MySQL** | Servidor remoto (configurado em `.env`) | Todas as alterações: cadastro de pisos, nós, arestas, lojas, QR Codes, auditoria, histórico |
-| **Demonstração local** | SQLite temporário | Diretório temporário, criado a cada execução do `mini_server.py` | Testes locais isolados, não altera bancos existentes |
-
-### O que é salvo no MySQL (produção):
-
-1. **Shoppings** — identificação, código, nome do shopping
-2. **Pisos** — térreo, mezanino, etc. (piso_id, nome, coordenadas)
-3. **Nós** — pontos de navegação (entrada, lojas, banheiros, elevadores, escadas)
-4. **Arestas** — trechos que conectam nós (distância, acessível, sentido)
-5. **Categorias** — loja, alimentação, banheiro, etc.
-6. **Lojas** — nome, código, piso, horário, status (aberto/fechado/manutenção)
-7. **QR Codes** — tokens que resolvem para um nó de origem
-8. **Auditoria** — quem alterou, quando, o quê alterou, motivo (`X-Audit-Reason`)
-9. **Diagnósticos** — contadores de falhas por tipo e código (sem identidade de usuário)
-
-### Como confirmar que uma alteração foi salva:
-
-1. Administrador faz login no painel (`/admin/`)
-2. Faz qualquer alteração (ex: cadastra um piso, edita uma loja, bloqueia uma aresta)
-3. O sistema grava no MySQL e registra na tabela `auditoria`
-4. O visitante vê a alteração refletida no app (revisão do mapa verificada a cada 2 segundos)
-
-**Importante:** A demonstração local (`mini_server.py`) usa SQLite temporário e **não** altera o MySQL existente. Para salvar permanentemente, use o `.env` com `DATABASE_URL` apontando para MySQL.
-
----
-
-## 14. Fluxo de dados detalhado (resposta a perguntas do professor)
-
-### Pergunta: "Como o visitante traça uma rota?"
-
-```
-1. Visitante acessa: http://127.0.0.1:8766/?qr=MINI-ENTRADA-PRINCIPAL
-   └─→ GET /qr-codes/MINI-ENTRADA-PRINCIPAL → retorna nó de origem + piso
-
-2. Visitante escolhe um destino em "Explorar"
-   └─→ GET /pois?shopping_id=X&piso_id=Y → lista lojas/serviços
-
-3. Visitante toca "Ir" para traçar rota
-   └─→ POST /routes { origem_no_id, destino_no_id, acessível }
-   └─→ API retorna: nós da rota, arestas, distância total, etapas
-
-4. Mapa exibe a rota com seta indicando o trecho atual
-   └─→ Orientação 0° (norte para cima) ou 180° (padrão Waze)
-   └─→ Seta aponta para o trecho imediato (vertical ou horizontal)
-
-5. Visitante toca "Iniciar navegação"
-   └─→ Modo navegação simulada ativa
-   └─→ activeStepIndex = 0 (primeiro passo)
-
-6. Visitante toca "Próximo passo"
-   └─→ activeStepIndex incrementa
-   └─→ Seta atualiza para o próximo trecho da rota
-   └─→ Se mudar de piso, o mapa carrega o novo piso
-
-7. Visitante toca "Cheguei ao destino"
-   └─→ Loja vira a nova origem confirmada
-   └─→ Próxima rota parte desse local
-```
-
-### Pergunta: "Como o administrador cadastra algo?"
-
-```
-1. Admin acessa: http://127.0.0.1:8766/admin/
-2. Faz login com chave de administrador
-3. Navega para: Pisos / Nós / Arestas / Lojas / QR Codes / Categorias
-4. Faz a alteração (CRUD)
-5. Sistema exige X-Audit-Reason (3–240 caracteres) para escritas
-6. Alteração é gravada no MySQL + tabela auditoria
-7. Visitante vê a alteração em tempo real (revisão verificada a cada 2s)
-```
-
-### Pergunta: "Como a orientação do mapa funciona?"
-
-```
-Regra única para 2D e 3D:
-- A planta e a câmera 3D só assumem 0° (norte para cima) ou 180°
-- Se o caminho seguinte desce na planta, o mapa vira 180°
-  para o deslocamento ser sempre de baixo para cima
-- Histerese: curvas laterais nunca giram o mapa
-- Só uma inversão clara do sentido vertical troca 0° ↔ 180°
-- A seta acompanha o trecho imediato (vertical nos corredores, horizontal nas curvas)
-- No 3D, o azimute da câmera fica travado na mesma orientação
-```
-
----
-
-## 15. API — Endpoints detalhados (para o professor)
-
-| Endpoint | Método | Descrição | Parâmetros | Retorna |
-|----------|--------|-----------|------------|---------|
-| `/shoppings` | GET | Listar shoppings ativos | — | Lista de shoppings |
-| `/shoppings/{id}/floors` | GET | Listar pisos de um shopping | shopping_id | Lista de pisos |
-| `/floors/{id}/graph` | GET | Grafo de um piso (nós + arestas) | piso_id | Nós, arestas, conectividade |
-| `/routes` | POST | Calcular rota entre dois pontos | origem_no_id, destino_no_id, acessível | Rota completa, distância, etapas |
-| `/routes/distances` | POST | Distâncias a partir de uma origem | origem_no_id, acessível | Distâncias para todos os nós |
-| `/pois` | GET | Listar pontos de interesse | shopping_id, piso_id, categoria | Lojas, serviços, banheiros |
-| `/pois/{id}` | GET | Detalhes de um POI | poi_id | Nome, código, piso, horário, status |
-| `/qr-codes/{token}` | GET | Resolver QR Code → nó de origem | token | Nó de origem, piso |
-| `/shoppings/{id}/scene` | GET | Cena 3D (catálogo para Three.js) | shopping_id | GLB, plantas, âncoras |
-| `/shoppings/{id}/navigation-state` | GET | Estado de navegação (revisão) | shopping_id | revisão, ativo |
-
----
-
-## 16. Componentes críticos do frontend (explicação para o professor)
-
-| Componente | Caminho | Função |
-|------------|---------|--------|
-| **FloorMap** | `apps/visitor/components/FloorMap.tsx` | Mapa 2D SVG: renderiza nós, arestas, rótulos, seta de posição, rota. Usa `headingFromStepIndex` para a seta seguir o trecho atual. |
-| **Map2D** | `apps/visitor/components/Map2D.tsx` | Componente de mapa 2D com gestos (arrasto, pinça), zoom, acompanhamento de posição e orientação 0°/180°. |
-| **SceneCanvas** | `apps/visitor/components/SceneCanvas.web.tsx` | Render 3D com React Three Fiber. Exibe GLB do shopping, seta 3D, rota 3D, câmera ortográfica travada na orientação. |
-| **WazeNavigationPanel** | `apps/visitor/components/WazeNavigationPanel.tsx` | Painel estilo Waze: mostra passo atual, próximo passo, distância restante, botão "Iniciar navegação"/"Próximo passo"/"Cheguei ao destino". |
-| **SceneMap** | `apps/visitor/components/SceneMap.tsx` | Orquestra mapa 2D ou 3D conforme plataforma. Passa `activeStepIndex` e `navigating` para atualizar a seta. |
-| **navigationOrientation** | `apps/visitor/components/navigationOrientation.ts` | Lógica compartilhada 2D/3D: resolve se o mapa fica em 0° ou 180° baseado no percurso à frente. |
-| **NavigationContext** | `apps/visitor/context/NavigationContext.tsx` | Estado global: origem, destino, rota, posição, navegação ativa, activeStepIndex, simulating. |
-| **api.ts** | `apps/visitor/services/api.ts` | Cliente de API do visitante: chama endpoints públicos da API FastAPI. |
-| **admin api.ts** | `apps/admin/src/api.ts` | Cliente de API do admin: chama endpoints administrativos com autenticação. |
-
----
-
-## 17. Perguntas e respostas esperadas do professor
-
-| Pergunta | Resposta |
-|----------|----------|
-| **"O banco é MySQL?"** | Sim. `config.py` define `DATABASE_URL` como `mysql+pymysql://root:password@localhost:3306/navegacao_indoor`. |
-| **"Todas as alterações ficam salvas?"** | Sim, em produção (MySQL). A cada alteração administrativa, é gravado no MySQL + tabela `auditoria`. |
-| **"E a demonstração local?"** | Usa SQLite temporário, criado a cada execução do `mini_server.py`. Não altera o MySQL. |
-| **"Como o mapa sabe a orientação?"** | Pelo módulo `navigationOrientation.ts`: analisa o percurso à frente e decide 0° ou 180°, com histerese para não girar em curvas laterais. |
-| **"Como a seta atualiza no próximo passo?"** | Via `activeStepIndex` no `NavigationContext`. Ao tocar "Próximo passo", o índice incrementa e `headingFromStepIndex` recalcula a rotação da seta. |
-| **"O que acontece se o GLB falhar?"** | O mapa 2D continua funcionando. O sistema faz fallback automático para o mapa 2D SVG. |
-| **"Como o admin autentica?"** | Chave de administrador (mínimo 32 caracteres) + header `X-Audit-Reason` (3–240 caracteres) para todas as escritas. |
-| **"Quais testes E2E existem?"** | 735 testes no Playwright (apps/admin/tests/): acessibilidade, CRUD admin, regras de negócio, navegação, orientação, mapas, simulação, wayfinding, etc. |
-| **"Quantos testes passaram?"** | Chromium: 148/148 ✅. Firefox e WebKit: passando (com retry automático). |
-
----
-
-## 18. Comandos de validação rápida
+## 6. Builds e validação
 
 ```powershell
-# 1. Verificar se a API está rodando
-Invoke-WebRequest -Uri "http://127.0.0.1:8766/docs" -UseBasicParsing
+# Visitante
+npm run typecheck --prefix apps/visitor
+npm run test --prefix apps/visitor
+npm run build:web --prefix apps/visitor
+npm run build:native --prefix apps/visitor
 
-# 2. Listar shoppings (confirma MySQL respondendo)
-Invoke-WebRequest -Uri "http://127.0.0.1:8766/shoppings" -UseBasicParsing
+# Admin
+npm run build --prefix apps/admin
 
-# 3. Resolver QR Code da entrada
-Invoke-WebRequest -Uri "http://127.0.0.1:8766/qr-codes/MINI-ENTRADA-PRINCIPAL" -UseBasicParsing
+# API: integração isolada
+.\.venv\Scripts\python.exe -m pytest services/api/tests/test_integracao_funcional.py services/api/tests/test_integracao_admin_visitante.py services/api/tests/test_seguranca_estabilidade.py -q
 
-# 4. Testes da API (pytest)
-.\.venv\Scripts\python.exe -m pytest services/api/tests -q
-
-# 5. Testes E2E (requer API rodando)
+# E2E: com mini server ativo
 $env:AUDIT_URL = 'http://127.0.0.1:8766'
 npm run test:e2e --prefix apps/admin -- --project=chromium
 ```
 
----
+Os builds de web vão para `services/api/app/static/visitor` e `services/api/app/static/admin`.
+Eles são gerados e ignorados: sempre use os comandos oficiais, nunca edite-os.
 
-## 19. Resumo da limpeza realizada (para o TCC)
+## 7. Publicação 3D
 
-Foram removidos apenas **artefatos descartáveis** que não afetam o funcionamento do sistema:
+1. Modifique o gerador em `packages/shopping-3d/`.
+2. Valide a geometria e gere uma cena candidata em staging.
+3. Inspecione modelo, catálogo e plantas.
+4. Copie os artefatos aprovados para `assets/models/mini-shopping/` com release novo.
+5. Execute `services/api/publish_scene.py` para validar e publicar.
+6. Rode builds, testes e inspeção visual.
 
-- `evidence/` — centenas de artefatos E2E, traces, screenshots
-- `historico/` — relatórios antigos de lotes
-- `scripts/` — scripts de captura de tela
-- `skills/`, `workflows/`, `tasks/`, `orchestrations/` — orquestração de agentes IA
-- Pastas de agentes (`.alethe`, `.codex`, `.devin`, etc.)
-- `locustfile.py`, logs, `*.md` temporários (PROMPT_*.md, PLANO_TESTES.md, etc.)
+Os comandos e critérios completos estão em [docs/publicacao-modelo-3d.md](docs/publicacao-modelo-3d.md).
 
-**Nenhum arquivo de código-fonte foi alterado ou removido.** Todas as funcionalidades, validações Blender e API estão preservadas.
+## 8. Segurança e manutenção
 
----
+- Não versione `.env`, bancos locais, chaves, certificados, logs ou evidências transitórias.
+- Não altere manualmente GLB, catálogo publicado ou builds estáticos.
+- Não publique cena, faça migração, commit, push ou operação destrutiva sem pedido explícito.
+- Comente código somente para explicar decisões, restrições ou efeitos colaterais não óbvios.
+- Ao mudar comandos, contratos, caminhos ou arquitetura, atualize este guia e o documento específico afetado.
 
-*Este documento reflete a estrutura do repositório na data de criação. Atualize quando houver mudanças em instalação, execução, arquitetura, configuração ou uso.*
+## 9. Documentos complementares
+
+| Assunto | Documento |
+|---|---|
+| Contratos e integração | [docs/arquitetura-integracao.md](docs/arquitetura-integracao.md) |
+| Regras de negócio | [docs/requisitos-e-regras.md](docs/requisitos-e-regras.md) |
+| UX e orientação | [docs/wayfinding-ux.md](docs/wayfinding-ux.md) |
+| Publicação 3D | [docs/publicacao-modelo-3d.md](docs/publicacao-modelo-3d.md) |
+| Segurança | [docs/seguranca.md](docs/seguranca.md) |
+| Validação de integração | [docs/validacao-integracao.md](docs/validacao-integracao.md) |
+| Acessibilidade | [docs/accessibility/](docs/accessibility/) |
+| Dispositivos físicos | [docs/VALIDACAO_DISPOSITIVOS_FISICOS.md](docs/VALIDACAO_DISPOSITIVOS_FISICOS.md) |
+| Execução da parte prática | [docs/COMO_EXECUTAR_PARTE_PRATICA.md](docs/COMO_EXECUTAR_PARTE_PRATICA.md) |
+
+Última revisão: 30 de novembro de 2026.

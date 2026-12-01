@@ -7,12 +7,18 @@ from app.routers import public, admin
 from app.static_spa import SPAStaticFiles
 from app.migrations import upgrade_schema
 
+# Único ponto que conecta API, painéis SPA e arquivos publicados. Os aplicativos
+# não servem conteúdo por conta própria na implantação integrada.
 settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
-    Ciclo de vida da aplicação FastAPI.
+    Prepara o schema antes de aceitar requisições.
+
+    `create_all` cobre instalações novas; `upgrade_schema` preserva registros de
+    instalações existentes com ajustes compatíveis. A ordem evita que uma
+    migração dependa de tabela ainda inexistente.
     """
     # Cria todas as tabelas na inicialização
     Base.metadata.create_all(bind=engine)
@@ -87,6 +93,8 @@ def health_check():
 
 visitor_dist = os.path.join(static_dir, "visitor")
 if os.path.isfile(os.path.join(visitor_dist, "index.html")):
+    # Montado por último: /api, /admin e /static devem prevalecer sobre o
+    # fallback da SPA do visitante para que chamadas da API nunca virem HTML.
     app.mount("/", SPAStaticFiles(directory=visitor_dist, html=True), name="visitor")
 else:
     app.add_api_route("/", health_check, methods=["GET"])
