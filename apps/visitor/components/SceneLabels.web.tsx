@@ -41,15 +41,17 @@ export function SceneLabels({ scene, floor, origin, destination, simulated, posi
       if (x + w / 2 > width - 12 - 148 - 4 && y + labelH / 2 > zoneTop && y - labelH / 2 < zoneBottom) return null;
     }
     occupied.push({ x, y, w });
+    // minWidth/minHeight: 44 no <button> e no <span> interno garantem
+    // que o alvo clicável atenda ao WCAG target-size (mínimo 24px).
     return <button key={label.anchor.node_id}
     data-poi-code={label.poi?.codigo} aria-label={label.poi ? `${label.anchor.name}, ver detalhes` : label.anchor.name}
     onClick={() => { if (label.poi) onPoiPress(label.poi.loja_id); }} tabIndex={label.poi ? 0 : -1}
     style={{ position: "absolute", top: 0, left: 0, transform: `translate(${x}px, ${y}px) translate(-50%, -50%)`, pointerEvents: label.poi ? "auto" : "none", whiteSpace: "nowrap", maxWidth: mobile ? 132 : 190,
-      minHeight: label.poi ? 44 : 28, minWidth: 44, padding: mobile ? "7px 2px" : "4px 8px", border: 0, background: "transparent", color: label.color,
+      minHeight: label.poi ? 44 : 44, minWidth: label.poi ? 44 : 44, padding: mobile ? "8px 8px" : "8px 12px", border: 0, background: "transparent", color: label.color,
       font: "600 12px/18px system-ui, sans-serif", cursor: label.poi ? "pointer" : "default" }}>
       <span style={{ display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle", borderRadius: 8,
         border: `1px solid ${label.primary ? "#fff" : "#cbd5e1"}`, background: label.primary ? label.color : "#fffffff2", color: label.primary ? "#fff" : label.color,
-        padding: mobile ? "4px 8px" : "6px 10px", minHeight: 24, minWidth: 24, font: mobile ? "700 11px/16px system-ui, sans-serif" : "600 12px/18px system-ui, sans-serif", boxShadow: "0 2px 5px #10243a15" }}>{label.text}</span>
+        padding: mobile ? "6px 10px" : "8px 14px", minHeight: 44, minWidth: 44, font: mobile ? "700 12px/18px system-ui, sans-serif" : "600 12px/18px system-ui, sans-serif", boxShadow: "0 2px 5px #10243a15" }}>{label.text}</span>
     </button>;
   })}</div>;
 }

@@ -108,17 +108,96 @@ export function WazeNavigationPanel({
   const progress = moving && total > 0 && remaining !== undefined ? Math.min(1, Math.max(0, 1 - remaining / total)) : 0;
   const minutes = remaining !== undefined ? walkingMinutes(remaining) : 0;
 
+  /**
+   * ============================================================================
+   * primaryAction — Ação do botão principal do painel de navegação
+   * ============================================================================
+   *
+   * Este é o cérebro do fluxo de navegação. O botão principal muda de comportamento
+   * dependendo do estado atual da navegação. Veja todos os casos possíveis:
+   *
+   * CASO 1: Simulação rodando (simulationStatus === "running")
+   *   → Pausa a simulação (nav.pauseSimulation)
+   *   O marcador pára de se mover pelo mapa.
+   *
+   * CASO 2: Simulação com erro ou sem rota (simulationStatus === "error" || !nav.route)
+   *   → Recalcula a rota (nav.recalculate)
+   *   Tenta gerar uma nova rota entre origem e destino.
+   *
+   * CASO 3: Simulação pausada (simulationStatus === "paused")
+   *   → Retoma a simulação (nav.resumeSimulation)
+   *   O marcador continua de onde parou.
+   *
+   * CASO 4: Chegada confirmada (arrived === true)
+   *   → Finaliza a navegação (nav.completeNavigation)
+   *   A loja de destino vira a nova origem confirmada.
+   *
+   * CASO 5: Navegação real ativa (navigating === true)
+   *   Subcaso 5a: Último passo ou sem etapas (isLastStep || steps.length === 0)
+   *     → Finaliza navegação (nav.completeNavigation)
+   *   Subcaso 5b: Há próximo passo
+   *     → Avança para o próximo passo (onNextStep)
+   *     Isso incrementa activeStepIndex no NavigationContext e a seta atualiza.
+   *
+   * CASO 6: Navegação não iniciada (navigating === false)
+   *   → Inicia navegação real (onStartNavigation)
+   *   Define navigating=true, activeStepIndex=0, e chama locate() para centralizar o mapa.
+   *
+   * IMPORTANTE: A navegação real NÃO usa simulação automática. O visitante
+   * avança passo a passo clicando em "Próximo passo". Cada clique incrementa
+   * activeStepIndex e a seta no mapa atualiza para o próximo trecho da rota.
+   * ============================================================================
+   */
   function primaryAction() {
+    // Simulação rodando → pausar
     if (nav.simulationStatus === "running") nav.pauseSimulation();
+    // Simulação com erro ou sem rota → recalcular
     else if (nav.simulationStatus === "error" || !nav.route) void nav.recalculate();
+    // Simulação pausada → retomar
     else if (nav.simulationStatus === "paused") void nav.resumeSimulation();
+    // Chegada confirmada → finalizar navegação
     else if (arrived) void nav.completeNavigation();
+    // Navegação real ativa
     else if (navigating) {
+      // Último passo ou sem etapas → finalizar (chegou ao destino)
       if (isLastStep || steps.length === 0) void nav.completeNavigation();
+      // Há próximo passo → avançar (onNextStep incrementa activeStepIndex)
       else onNextStep?.();
-    } else onStartNavigation?.(); // Navegação real: avança por "Próximo passo", sem simulação automática.
+    }
+    // Navegação não iniciada → iniciar navegação real
+    else onStartNavigation?.();
   }
 
+  /**
+   * ============================================================================
+   * Lógica dos botões de passo e rótulo principal
+   * ============================================================================
+   *
+   * isNextStepAction: verdadeiro quando estamos em navegação real (navigating),
+   * não há simulação em andamento (!moving), não chegou (!arrived),
+   * a rota não está desatualizada (!nav.routeStale), não é o último passo
+   * (!isLastStep) e há etapas (steps.length > 0).
+   *   → O botão principal exibe "Próximo passo →"
+   *   → Ao clicar, chama onNextStep que incrementa activeStepIndex
+   *
+   * isArrivalAction: verdadeiro quando chegou (arrived) OU quando está em
+   * navegação real, não há simulação, não chegou, rota não desatualizada,
+   * e é o último passo ou não há etapas.
+   *   → O botão principal exibe "Cheguei ao destino" (ou "Confirmando…" se carregando)
+   *   → Ao clicar, chama nav.completeNavigation
+   *
+   * primaryLabel: texto exibido no botão principal, decidido por prioridade:
+   *   1. Simulação rodando → "Pausar"
+   *   2. Rota desatualizada / erro / sem rota → "Tentar novamente"
+   *   3. Simulação pausada → "Continuar"
+   *   4. Ação de chegada → "Cheguei ao destino"
+   *   5. Ação de próximo passo → "Próximo passo →"
+   *   6. Default → "Iniciar navegação"
+   *
+   * primaryA11yLabel: rótulo de acessibilidade (aria-label). Quando é próxima
+   * passo, usa "Próximo passo" (mais descritivo para leitores de tela).
+   * ============================================================================
+   */
   const isNextStepAction = navigating && !moving && !arrived && !nav.routeStale && !isLastStep && steps.length > 0;
   const isArrivalAction = arrived || (navigating && !moving && !nav.routeStale && (isLastStep || steps.length === 0));
   const primaryLabel = nav.simulationStatus === "running" ? "Pausar" :
@@ -164,21 +243,46 @@ export function WazeNavigationPanel({
     </View>}
 
     <View style={styles.actions}>
+      {/* ========================================================================
+       * BOTÃO "PASSO ANTERIOR"
+       * Visível apenas quando: navegando (navigating), não há simulação (!moving),
+       * não chegou (!arrived) e não está no primeiro passo (safeStepIndex > 0).
+       * Ao clicar, chama onPrevStep que decrementa activeStepIndex.
+       * ======================================================================== */}
       {navigating && !moving && !arrived && safeStepIndex > 0 && (
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Passo anterior" disabled={busy}
           accessibilityState={{ disabled: busy }} onPress={onPrevStep} style={[styles.stepBackButton, busy && styles.disabled]}>
           <Text style={styles.stepBackText}>←</Text>
         </TouchableOpacity>
       )}
+
+      {/* ========================================================================
+       * BOTÃO PRINCIPAL (ação primária)
+       * O rótulo e comportamento mudam conforme o estado (veja primaryAction acima).
+       * Estados possíveis: "Iniciar navegação", "Próximo passo →", "Cheguei ao destino",
+       * "Pausar", "Continuar", "Tentar novamente".
+       * ======================================================================== */}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={primaryA11yLabel} disabled={busy}
         accessibilityState={{ disabled: busy }} onPress={primaryAction}
         style={[styles.primary, isArrivalAction && !arrived && styles.primaryArrival, busy && styles.disabled]}>
         <Text style={styles.primaryText}>{primaryLabel}</Text>
       </TouchableOpacity>
+
+      {/* ========================================================================
+       * BOTÃO "NOVO DESTINO"
+       * Visível apenas quando chegou (arrived === true).
+       * Permite traçar uma nova rota a partir do destino alcançado.
+       * ======================================================================== */}
       {arrived && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Novo destino" disabled={busy}
         accessibilityState={{ disabled: busy }} onPress={onChooseDestination} style={[styles.accessibleChip, busy && styles.disabled]}>
         <Text style={styles.accessibleText}>Novo destino</Text>
       </TouchableOpacity>}
+
+      {/* ========================================================================
+       * TOGGLE "ROTA ACESSÍVEL"
+       * Ativa/desativa o modo sem escadas (usa apenas elevadores e rampas).
+       * Ao clicar, chama nav.setAcessivel para recalcular a rota.
+       * ======================================================================== */}
       {!arrived && <TouchableOpacity testID="accessible-toggle" accessibilityRole="switch" accessibilityLabel="Rota acessível"
         accessibilityHint="Recalcula usando apenas elevadores e rampas" accessibilityState={{ checked: nav.acessivel, disabled: busy }}
         disabled={busy} onPress={() => nav.setAcessivel(!nav.acessivel)} style={[styles.accessibleChip, nav.acessivel && styles.accessibleChipOn, busy && styles.disabled]}>
@@ -186,18 +290,36 @@ export function WazeNavigationPanel({
         {narrow ? nav.acessivel && <Text style={[styles.accessibleText, styles.accessibleTextOn]}>✓</Text>
           : <Text style={[styles.accessibleText, nav.acessivel && styles.accessibleTextOn]}>{nav.acessivel ? "Sem escadas ✓" : "Sem escadas"}</Text>}
       </TouchableOpacity>}
+
+      {/* ========================================================================
+       * BOTÃO "MAIS OPÇÕES"
+       * Abre/fecha o menu de ações secundárias (maisActions).
+       * ======================================================================== */}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mais opções" accessibilityState={{ expanded: more }}
         onPress={() => setMore(!more)} style={[styles.roundButton, more && styles.roundButtonOn]}><Text style={styles.roundText}>•••</Text></TouchableOpacity>
     </View>
 
+    {/* ========================================================================
+     * MENU DE AÇÕES SECUNDÁRIAS (moreActions)
+     * Exibido quando o usuário toca em "•••" (Mais opções).
+     * Contém ações menos frequentes da navegação.
+     * ======================================================================== */}
     {more && <View style={styles.moreActions}>
+      {/* Desvio simulado: informa que o visitante está fora da rota */}
       {moving && !arrived && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void nav.simulateDeviation()} style={styles.secondary}><Text style={styles.secondaryText}>Estou fora da rota</Text></TouchableOpacity>}
+      {/* Recalcular rota: força uma nova consulta à API */}
       {!arrived && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void nav.recalculate()} style={styles.secondary}><Text style={styles.secondaryText}>Recalcular rota</Text></TouchableOpacity>}
+      {/* Corrigir posição: permite redefinir a origem */}
       <TouchableOpacity accessibilityRole="button" onPress={onCorrectPosition} style={styles.secondary}><Text style={styles.secondaryText}>Corrigir posição</Text></TouchableOpacity>
+      {/* Ajuda: reabre as orientações de uso */}
       <TouchableOpacity accessibilityRole="button" onPress={onHelp} style={styles.secondary}><Text style={styles.secondaryText}>Ajuda</Text></TouchableOpacity>
+      {/* Chegada (do menu): disponível quando simulação está idle ou já chegou */}
       {(nav.simulationStatus === "idle" || arrived) && nav.route && !nav.routeStale && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void nav.completeNavigation()} style={styles.secondary}><Text style={styles.secondaryText}>Cheguei ao destino</Text></TouchableOpacity>}
+      {/* Encerrar navegação real: disponível quando navegando sem simulação */}
       {navigating && !moving && !arrived && <TouchableOpacity accessibilityRole="button" onPress={onStopNavigation} style={styles.stop}><Text style={styles.stopText}>Encerrar navegação</Text></TouchableOpacity>}
+      {/* Encerrar simulação: disponível quando simulação está rodando */}
       {moving && <TouchableOpacity accessibilityRole="button" onPress={() => void nav.stopSimulation()} style={styles.stop}><Text style={styles.stopText}>Encerrar</Text></TouchableOpacity>}
+      {/* Cancelar rota: remove a rota atual e volta ao estado inicial */}
       <TouchableOpacity accessibilityRole="button" onPress={nav.clearRoute} style={styles.stop}><Text style={styles.stopText}>Cancelar rota</Text></TouchableOpacity>
     </View>}
   </View>;

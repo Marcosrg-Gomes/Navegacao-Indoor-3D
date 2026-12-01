@@ -86,12 +86,37 @@ export function FloorMap({
   const planSvg = usePlanSvg(plantaUrl);
   const svgPlan = isSvgPlan(plantaUrl);
   const planOpacity = compact ? .58 : 1;
-  // A seta segue o trecho atual (vertical ou horizontal); a planta só alterna 0°/180°.
+  // ========================================================================
+  // SEÇÃO CRÍTICA: Lógica de navegação real passo a passo e posição da seta
+  // ========================================================================
+  // O sistema trabalha em dois modos:
+  //   1. Simulação: o marcador segue a rota automaticamente (posição.source === "simulation")
+  //   2. Navegação real: o visitante avança passo a passo clicando "Próximo passo"
+  //
+  // isRealNav é verdadeiro apenas no modo navegação real (navigating=true + activeStepIndex definido).
+  // Nesse modo, a seta e o marcador usam activeStepIndex para pular de passo em passo,
+  // sem alterar a origem confirmada por QR (que fica armazenada no NavigationContext).
+  //
+  // Quando NÃO está em navegação real, a seta segue a posição estimada (QR ou manual)
+  // e aponta para o próximo nó da rota (headingToNextRouteNode), como no Waze.
+  // ========================================================================
   const isRealNav = navigating && activeStepIndex !== undefined && activeStepIndex >= 0;
+
+  // targetFloorId define em qual piso o mapa deve renderizar a seta e o marcador.
+  // Prioridade: floorId do componente > floorId da posição estimada > 0 (fallback).
   const targetFloorId = floorId ?? position?.floorId ?? 0;
+
+  // markerPos: coordenadas onde o marcador de posição será desenhado no mapa.
+  // - Em navegação real: usa stepPositionForIndex para pular para o nó do passo atual.
+  // - Em simulação/manual: usa a posição estimada se estiver no mesmo piso.
   const markerPos = isRealNav
     ? stepPositionForIndex(routeNodes, targetFloorId, activeStepIndex)
     : (position && position.floorId === floorId ? { floorId: position.floorId, x: position.x, y: position.y } : null);
+
+  // markerRotation: ângulo de rotação da seta de navegação (0° = para cima na planta).
+  // - Em navegação real: headingFromStepIndex calcula o rumo do trecho correspondente ao passo atual.
+  // - Em simulação/manual: markerHeading usa upcomingRouteHeading para apontar para o próximo nó,
+  //   ou fallback para o heading da posição estimada, ou 0° (para cima).
   const markerRotation = isRealNav
     ? headingFromStepIndex(routeNodes, targetFloorId, activeStepIndex)
     : markerHeading(routeNodes, floorId ?? position?.floorId, position ?? null);
@@ -238,6 +263,22 @@ export function FloorMap({
             </G>}            
           </G>;
         })}
+        // ========================================================================
+        // RENDERIZAÇÃO DO MARCADOR DE POSIÇÃO E SETA DE NAVEGAÇÃO (2D)
+        // ========================================================================
+        // O NavigationMarker desenha:
+        //   1. Um halo translúcido (círculo externo) ao redor da posição.
+        //   2. Um círculo branco com borda primária (círculo interno).
+        //   3. Uma seta preenchida (Path SVG) rotacionada conforme markerRotation.
+        //   4. Opcionalmente, um rótulo "Você" acima do marcador.
+        //
+        // A rotação da seta é aplicada via transform rotate() no elemento G.
+        // Quando o mapa está a 180°, o rótulo é contra-rotacionado (-mapRotation)
+        // para continuar legível (não fica de cabeça para baixo).
+        //
+        // A seta NÃO gira a planta — apenas aponta para o trecho atual da rota.
+        // A planta só alterna entre 0° e 180° (regra única de orientação).
+        // ========================================================================
         {markerPos && <NavigationMarker x={toX(markerPos.x)} y={toY(markerPos.y)} rotation={markerRotation}
           mapRotation={mapRotation} simulated={position?.source === "simulation"} showLabel={!compact} />}
       </G>
@@ -247,18 +288,59 @@ export function FloorMap({
 }
 
 /**
- * Indicador de navegação 2D: seta preenchida dentro do ponto de posição,
- * alinhada ao trecho atual da rota (vertical ou horizontal). A seta é fechada
- * para não parecer cortada. A planta só alterna 0°/180°, então o rótulo é
- * contra-rotacionado em torno do ponto para continuar legível e acima dele.
+ * ============================================================================
+ * NavigationMarker — Indicador de navegação 2D (seta dentro do ponto de posição)
+ * ============================================================================
+ *
+ * Desenha o marcador de posição no mapa 2D com os seguintes elementos:
+ *
+ *   1. Halo (círculo externo, r=22, cor primária, opacidade .12):
+ *      Área visual ao redor da posição, sem interatividade.
+ *
+ *   2. Círculo interno (r=16, branco com borda primária):
+ *      Representa o ponto exato da posição no mapa.
+ *
+ *   3. Seta de navegação (Path SVG, rotacionada):
+ *      A seta aponta para o trecho atual da rota (vertical ou horizontal).
+ *      A rotação é recebida via parâmetro `rotation` (calculado em markerRotation
+ *      no componente pai FloorMap).
+ *      - Rotação 0°: seta aponta para cima (norte da planta)
+ *      - Rotação 180°: seta aponta para baixo (sul da planta)
+ *      - Rotação 90°: seta aponta para a direita
+ *      - Rotação 270°: seta aponta para a esquerda
+ *
+ *   4. Rótulo "Você" (opcional, showLabel=true):
+ *      Exibido acima do marcador, contra-rotacionado (-mapRotation) para
+ *      continuar legível quando o mapa está a 180°.
+ *
+ * Props:
+ *   x, y:        Coordenadas do marcador no espaço do SVG (pixels).
+ *   rotation:    Ângulo da seta em graus (0° = para cima).
+ *   mapRotation: Rotação da planta (0° ou 180°). Usado para contra-rotacionar o rótulo.
+ *   simulated:   Se verdadeiro, a posição veio de simulação (não de QR/manual).
+ *   showLabel:   Se verdadeiro, exibe o rótulo "Você" acima do marcador.
+ *
+ * Acessibilidade:
+ *   testID="position-marker" para automação de testes E2E.
+ *   aria-label descreve se a posição é simulada ou confirmada.
+ *
+ * Regras de orientação (compartilhadas com o 3D):
+ *   - A planta e a câmera 3D só assumem 0° (norte para cima) ou 180°.
+ *   - A seta acompanha o trecho imediato da rota; o mapa não gira nas curvas.
+ *   - Histerese: curvas laterais nunca giram o mapa; só inversão clara troca 0° ↔ 180°.
+ * ============================================================================
  */
 export function NavigationMarker({ x, y, rotation, mapRotation, simulated, showLabel }: { x: number; y: number; rotation: number; mapRotation: number; simulated: boolean; showLabel: boolean }) {
   return <G testID="position-marker" role="img" aria-label={simulated ? "Sua posição simulada; a seta indica o sentido do percurso" : "Sua última posição confirmada"}>
+    {/* Halo translúcido ao redor da posição (sem interatividade) */}
     <Circle cx={x} cy={y} r={22} fill={colors.primary} opacity={.12} pointerEvents="none" />
+    {/* Círculo interno branco com borda: ponto exato da posição */}
     <Circle cx={x} cy={y} r={16} fill={colors.surface} stroke={colors.primary} strokeWidth={2} pointerEvents="none" />
+    {/* Seta de navegação rotacionada conforme o trecho atual da rota */}
     <G testID="position-arrow" transform={`translate(${x} ${y}) rotate(${rotation})`} pointerEvents="none">
       <Path d="M 0 -12 L 9 8 L 0 3.5 L -9 8 Z" fill={colors.primary} stroke={colors.surface} strokeWidth={1.5} strokeLinejoin="round" />
     </G>
+    {/* Rótulo "Você" contra-rotacionado para ficar legível a 180° */}
     {showLabel && <G transform={`rotate(${-mapRotation} ${x} ${y})`}>
       <Rect x={x - 20} y={y - 44} width={40} height={18} rx={9} fill={colors.primary} />
       <SvgText x={x} y={y - 31} textAnchor="middle" fontSize={11} fontFamily={plexFamily("700")} fontWeight="700" fill={colors.textOnPrimary}>Você</SvgText>
