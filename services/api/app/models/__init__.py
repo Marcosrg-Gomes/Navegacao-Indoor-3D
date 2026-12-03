@@ -1,5 +1,9 @@
 """
-Módulo de inicialização dos modelos SQLAlchemy.
+Módulo de inicialização e exportação centralizada dos modelos SQLAlchemy.
+
+Garante que todas as entidades ORM sejam registradas na metadata de `Base`
+antes da execução de `Base.metadata.create_all` e facilita importações
+unificadas em roteadores, serviços e scripts de seed.
 """
 from app.models.shopping import Shopping
 from app.models.piso import Piso

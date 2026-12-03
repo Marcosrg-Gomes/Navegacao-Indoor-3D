@@ -1,3 +1,13 @@
+/**
+ * @file FocusStyles.web.tsx
+ * @description Injetor de CSS global exclusivo para Web (`FocusStyles.tsx` é o fallback nativo no-op).
+ *
+ * Injeta no `<head>` do navegador:
+ * - Regras `@font-face` locais de `IBM Plex Sans` empacotadas no bundle (zero chamadas externas).
+ * - Estilos de foco `:focus-visible` de alto contraste, micro-animações de botões e marcadores
+ *   de destino/posição no mapa SVG.
+ * - Suporte a `prefers-reduced-motion: reduce` e `forced-colors: active` (alto contraste do SO).
+ */
 import { useEffect } from "react";
 import { Asset } from "expo-asset";
 import { plexFontAssets } from "@/constants/fontAssets";
@@ -7,6 +17,9 @@ import { fontStack } from "@/constants/typography";
 // Arquivos TTF empacotados no build: nenhuma requisição a serviços externos de fontes.
 const faces: [number, number][] = [[400, plexFontAssets.IBMPlexSans_400Regular], [500, plexFontAssets.IBMPlexSans_500Medium], [600, plexFontAssets.IBMPlexSans_600SemiBold], [700, plexFontAssets.IBMPlexSans_700Bold]];
 
+/**
+ * Monta e remove dinamicamente uma tag `<style>` com tipografia local e regras globais de acessibilidade na Web.
+ */
 export function FocusStyles() {
   useEffect(() => {
     const style = document.createElement("style");

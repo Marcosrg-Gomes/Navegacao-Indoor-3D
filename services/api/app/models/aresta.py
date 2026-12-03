@@ -1,5 +1,12 @@
 """
-Modelo SQLAlchemy para Aresta.
+Modelo SQLAlchemy para `Aresta` (ligação do grafo de navegação, tabela `arestas`).
+
+Responsabilidades arquiteturais:
+- Definir conexões físicas caminháveis entre dois nós (`no_origem_id` -> `no_destino_id`),
+  com peso em metros (`distancia`), direcionalidade (`bidirecional`), acessibilidade
+  (`acessivel`) e ativação operacional (`ativa`).
+- Alimentar `NavigationEngine._build_graph()` em tempo real (sem cache) e a validação
+  estrutural do grafo em `/api/admin/graph/validate`.
 """
 from typing import Optional
 from datetime import datetime
@@ -14,6 +21,13 @@ from app.database import Base
 class Aresta(Base):
     """
     Entidade que representa uma Aresta (caminho) entre dois nós.
+
+    Atributos principais:
+    - `no_origem_id`, `no_destino_id`: FKs para `nos.id`.
+    - `distancia` (Decimal): Comprimento do trecho em metros (> 0).
+    - `bidirecional` (bool): Se True, o motor de rotas insere os dois sentidos no grafo.
+    - `acessivel` (bool): Se False, o trecho é ignorado quando `acessivel=True` ("Sem escadas").
+    - `ativa` (bool): Permite bloqueio imediato de corredores/escadas sem excluir o registro.
     """
     __tablename__ = "arestas"
 

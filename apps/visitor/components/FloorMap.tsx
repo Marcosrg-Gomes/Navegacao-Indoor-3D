@@ -1,3 +1,18 @@
+/**
+ * @file FloorMap.tsx
+ * @description Camada vetorial 2D (SVG) de um pavimento individual, compartilhada entre Web e Native.
+ *
+ * Responsabilidades principais:
+ * - Renderiza a planta baixa em SVG (via `SvgXml` com textos contra-rotacionados por `orientPlanSvg`
+ *   quando `mapRotation === 180`), imagem raster (`SvgImage`) ou planta esquemática fallback.
+ * - Desenha arestas ativas do grafo, a camada de rota (`RouteOverlay`), nós visíveis com prioridade
+ *   de empilhamento e prevenção heurística de colisão entre rótulos.
+ * - Exibe o marcador direcional `NavigationMarker` na posição estimada/simulada do usuário, mantendo
+ *   rótulos e setas legíveis mesmo quando a planta é invertida a 180°.
+ *
+ * Relação com outros módulos: encapsulado por `Map2D` para pan/zoom e também reutilizado em modo
+ * compacto no `WazeNavigationPanel`.
+ */
 import Svg, {
   Circle,
   G,
@@ -20,6 +35,7 @@ import { isSvgPlan, orientPlanSvg } from "./planOrientation";
 import { usePlanSvg } from "@/hooks/usePlanSvg";
 import { plexFamily } from "@/constants/typography";
 
+/** Propriedades do renderizador SVG 2D de pavimento. */
 type FloorMapProps = {
   width: number;
   height: number;
@@ -41,6 +57,16 @@ type FloorMapProps = {
   compact?: boolean;
 };
 
+/**
+ * Renderiza a planta 2D SVG de um piso com grafo, rota e marcador do visitante.
+ *
+ * Regras espaciais e visuais:
+ * - Coordenadas normalizadas (`0..1` ou escala equivalente tratada por `coordenadaNormalizada`) são
+ *   convertidas em pixels (`width` x `height`).
+ * - Nós do tipo `corredor` são ocultados salvo quando representam origem, destino ou destaque.
+ * - Rótulos aplicam contra-rotação `-mapRotation` e testam deslocamentos verticais `[0, -26, 26, -52, 52]`
+ *   para evitar sobreposição entre labels vizinhos e marcadores.
+ */
 export function FloorMap({
   width,
   height,
@@ -63,6 +89,7 @@ export function FloorMap({
   const toY = (coord: number) => coordenadaNormalizada(coord) * height;
   const plantaUrl = getAssetUrl(imagemPlantaUrl);
   const transitions = ["elevador", "escada", "escada_rolante"];
+  // Prioriza desenhar por último (ou ordenar no topo da lista) origem/destino e transições verticais.
   const priority = (node: No) => [originNodeId, destinationNodeId].includes(node.id) ? 0 : transitions.includes(node.tipo) ? 1 : 2;
   const visibleNodes = nodes.filter((node) => node.tipo !== "corredor" || [originNodeId, destinationNodeId, highlightNodeId].includes(node.id))
     .sort((a, b) => priority(a) - priority(b));
@@ -72,6 +99,7 @@ export function FloorMap({
   // Durante a simulação vale o rumo do deslocamento; numa posição confirmada,
   // a seta aponta para o próximo nó da rota (não fica travada para cima).
   const markerHeading = position ? position.heading ?? headingToNextRouteNode(position, routeNodes) ?? 0 : 0;
+  // Em modo compacto ou zoom moderado, limita os rótulos de lojas às 3 mais próximas do foco atual.
   const nearbyStores = new Set(nodes.filter((node) => node.tipo === "loja")
     .sort((a, b) => focus ? Math.hypot((a.coord_x - focus.x) * width, (a.coord_y - focus.y) * height) - Math.hypot((b.coord_x - focus.x) * width, (b.coord_y - focus.y) * height) : a.id - b.id)
     .slice(0, compact && position?.source === "simulation" ? 0 : 3).map((node) => node.id));
@@ -188,6 +216,7 @@ export function FloorMap({
           const labelWidth = Math.min(compact ? 92 : 174, (label?.length || 0) * (compact ? 5.8 : 6.5) + 16);
           const labelX = Math.max(labelWidth / 2 + 4, Math.min(width - labelWidth / 2 - 4, toX(node.coord_x) + (isOrigin || isDestination ? 0 : node.coord_x < .5 ? -labelWidth / 2 - 12 : labelWidth / 2 + 12)));
           const preferredY = toY(node.coord_y) - (isOrigin || isDestination ? 23 * screenUp : 0);
+          // Busca a primeira faixa vertical livre sem colidir com outros rótulos nem com outros pontos do mapa.
           const labelY = [0, -26, 26, -52, 52].map((offset) => Math.max(16, Math.min(height - 16, preferredY + offset)))
             .find((y) => !occupiedLabels.some((other) => Math.abs(other.y - y) < 25 && Math.abs(other.x - labelX) < (other.width + labelWidth) / 2 + 5)
               && !visibleNodes.some((point) => Math.abs(toY(point.coord_y) - y) < 21 && Math.abs(toX(point.coord_x) - labelX) < labelWidth / 2 + 10));

@@ -1,3 +1,4 @@
+"""Contratos da entidade raiz que agrupa pisos, cena e destinos do mini shopping."""
 from app.codes import Code, new_code
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional

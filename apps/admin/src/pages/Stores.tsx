@@ -1,3 +1,22 @@
+/**
+ * @file src/pages/Stores.tsx
+ * @description Página CRUD de Lojas / Pontos de Interesse (POIs) vinculados aos nós do grafo.
+ *
+ * Responsabilidades:
+ * - Carrega em paralelo lojas, categorias e nós disponíveis para associação.
+ * - Permite filtrar a listagem por categoria, criar/editar lojas (incluindo código estável,
+ *   status operacional `aberto`/`fechado`/`manutencao` e visibilidade `ativo`) e excluir registros.
+ * - Valida obrigatoriedade de nome, nó associado e categoria antes do envio.
+ *
+ * Rotas/Abas: Rota `/lojas` ("Lojas").
+ * Chamadas de API:
+ * - `GET /api/admin/stores`
+ * - `GET /api/admin/categories`
+ * - `GET /api/admin/nodes`
+ * - `POST /api/admin/stores`
+ * - `PUT /api/admin/stores/{id}`
+ * - `DELETE /api/admin/stores/{id}`
+ */
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useToast } from "../toast";
@@ -10,6 +29,7 @@ import {
 } from "../types";
 import { Field, FormActions, Modal, confirmDelete, useBusySubmit } from "../ui";
 
+/** Valores padrão do formulário de loja/POI ao criar um novo registro. */
 const empty = {
   no_id: "",
   codigo: "", nome: "",
@@ -22,6 +42,9 @@ const empty = {
   ativo: true,
 };
 
+/**
+ * Tela de gestão de lojas e pontos de interesse associados a nós do mapa indoor.
+ */
 export default function Stores() {
   const toast = useToast();
   const { busy, run } = useBusySubmit();
@@ -33,6 +56,7 @@ export default function Stores() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(empty);
 
+  /** Recarrega lojas, categorias e nós em paralelo para manter selects e tabela sincronizados. */
   async function load() {
     const [l, c, n] = await Promise.all([
       api<Loja[]>("/admin/stores"),
@@ -48,8 +72,10 @@ export default function Stores() {
     load().catch((e) => toast(e.message, "erro"));
   }, []);
 
+  // Aplica filtro local pela categoria selecionada na toolbar
   const visiveis = lojas.filter((l) => !filtro || String(l.categoria_id) === filtro);
 
+  /** Abre o modal para criação pré-selecionando o primeiro nó e a primeira categoria disponíveis. */
   function startCreate() {
     setEdit(null);
     setForm({
@@ -60,6 +86,7 @@ export default function Stores() {
     setOpen(true);
   }
 
+  /** Carrega os atributos da loja selecionada no formulário e abre o modal em modo edição. */
   function startEdit(item: Loja) {
     setEdit(item);
     setForm({
@@ -158,6 +185,7 @@ export default function Stores() {
           <form
             onSubmit={(e) =>
               run(e, async () => {
+                // Regra de negócio: todo POI precisa de nome, nó do grafo e categoria válidos
                 if (!form.no_id || !form.nome.trim() || !form.categoria_id) {
                   toast("Nome, nó associado e categoria são obrigatórios para um ponto de interesse.", "erro");
                   return;

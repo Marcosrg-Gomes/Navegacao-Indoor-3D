@@ -1,8 +1,17 @@
+/**
+ * Recálculo de rota e simulação de desvio a partir de uma posição em andamento.
+ *
+ * Mantém a API como autoridade absoluta do grafo: valida o estado atual da revisão
+ * antes e depois de calcular a rota (`/navigation-state`, `/floors`, `/graph`,
+ * `/routes/distances` e `/routes`) para impedir que o cliente invente caminhos ou
+ * reutilize trechos de uma revisão antiga do mapa.
+ */
 import type { GraphResponse, No, Piso, RotaResponse, Shopping } from "../types";
 import type { PositionSession, PositionEstimate } from "./types";
 import { buildSimulationTrack, type SimulationSegment } from "./routeProgress";
 import { createSimulationMotion } from "./simulation";
 
+/** Interface mínima da API injetada em `requestSimulationRoute` (facilita testes isolados). */
 export type SimulationRouteApi = {
   getNavigationState: (id: number) => Promise<{ revisao: string; ativo: boolean }>;
   listFloors: (id: number) => Promise<Piso[]>;
@@ -11,13 +20,23 @@ export type SimulationRouteApi = {
   calculateRoute: (from: number, to: number, accessible: boolean, allowUnavailable: boolean) => Promise<RotaResponse>;
 };
 
+/** Nó de conexão alcançável e segmento prefixo opcional quando a posição está no meio de uma aresta. */
 type Connection = { node: No; prefix?: SimulationSegment };
 
+/** Verifica se a estimativa está exatamente sobre um nó (`tolerância < 1e-8`). */
 function samePoint(node: No, position: PositionEstimate) {
   return node.piso_id === position.floorId && Math.abs(node.coord_x - position.x) < 1e-8 && Math.abs(node.coord_y - position.y) < 1e-8;
 }
 
-/** Só usa a aresta ocupada, com sentido e acessibilidade verificados no grafo atual. */
+/**
+ * Só usa a aresta ocupada, com sentido e acessibilidade verificados no grafo atual.
+ *
+ * Quando o visitante está no meio da aresta `(from, to)`, calcula as conexões
+ * possíveis aos extremos respeitando sentido unidirecional/bidirecional e o modo
+ * acessível (rejeitando escadas e escadas rolantes).
+ *
+ * @throws Error se o piso, os nós ou a geometria da aresta não existirem mais no grafo.
+ */
 export function simulationConnections(position: PositionEstimate, graph: GraphResponse, accessible: boolean): Connection[] {
   if (position.floorId !== graph.piso_id) throw new Error("O piso da posição simulada está indisponível.");
   const from = graph.nos.find((node) => node.id === position.fromNodeId && node.ativo);
@@ -62,6 +81,12 @@ function stationaryRoute(node: No, revision: string): RotaResponse {
   return { sucesso: true, revisao: revision, nos: [node], distancia_total_metros: 0, etapas, instrucoes: etapas.map((item) => item.texto) };
 }
 
+/**
+ * Recalcula a rota a partir da posição simulada corrente (ou força um desvio para
+ * outro nó alcançável quando `options.deviation` está ativo), garantindo consistência
+ * de revisão do grafo antes e depois da chamada à API e cancelando caso `isCurrent()`
+ * seja invalidada por uma ação mais recente.
+ */
 export async function requestSimulationRoute(options: {
   session: PositionSession; shopping: Shopping; destinationId: number; accessible: boolean;
   allowUnavailable: boolean; deviation?: boolean; deviationNodeId?: number;

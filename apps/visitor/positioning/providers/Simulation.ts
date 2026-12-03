@@ -1,5 +1,16 @@
+/**
+ * Provedor de tempo monotônico baseado em `requestAnimationFrame` para a simulação
+ * de navegação (`apps/visitor/positioning`).
+ *
+ * Isola o agendador (`SimulationScheduler`) para permitir testes determinísticos
+ * e garante por meio de `epoch` e `generation` que callbacks enfileirados após uma
+ * pausa ou reinício nunca emitam ticks obsoletos.
+ */
+
+/** Evento emitido a cada janela mínima (`minTickMs`) enquanto o relógio está ativo. */
 export type SimulationTick = { type: "tick"; generation: number; elapsedMs: number; at: number };
 
+/** Abstração de relógio e agendamento de quadros usada por `SimulationClock`. */
 export type SimulationScheduler = {
   now: () => number;
   wallTime: () => number;
@@ -7,6 +18,7 @@ export type SimulationScheduler = {
   cancel: (handle: number) => void;
 };
 
+/** Implementação padrão baseada em `performance.now`, `Date.now` e `requestAnimationFrame`. */
 const defaultScheduler: SimulationScheduler = {
   now: () => performance.now(),
   wallTime: () => Date.now(),
@@ -32,6 +44,7 @@ export class SimulationClock {
     this.minTickMs = Math.max(0, value);
   }
 
+  /** Inicia a emissão periódica de `SimulationTick` vinculados à `generation` informada. */
   start(generation: number, listener: (tick: SimulationTick) => void) {
     this.stop();
     this.generation = generation;

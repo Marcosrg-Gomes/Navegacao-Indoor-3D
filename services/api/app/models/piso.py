@@ -1,5 +1,12 @@
 """
-Modelo SQLAlchemy para Piso.
+Modelo SQLAlchemy para `Piso` (tabela `pisos`).
+
+Responsabilidades arquiteturais:
+- Representar um pavimento/andar de um `Shopping`, ordenado verticalmente por `nivel`.
+- Armazenar dimensões físicas (`largura_metros`, `altura_metros`) usadas para converter
+  coordenadas normalizadas `[0, 1]` de nós em distâncias reais em metros, além da URL da
+  planta baixa (`/static/plantas/...` ou `/static/models/...`).
+- Vincular `codigo` estável às definições de `floors` no catálogo da cena 3D.
 """
 from typing import List, Optional
 from datetime import datetime
@@ -15,6 +22,15 @@ from app.codes import new_code
 class Piso(Base):
     """
     Entidade que representa um Piso (andar) de um Shopping.
+
+    Atributos principais:
+    - `codigo` (str, único): Identificador estável (ex.: `TERREO`, `PISO_1` ou `AUTO_...`).
+    - `shopping_id` (int, FK): Shopping proprietário deste piso.
+    - `nome` (str): Rótulo amigável exibido ao visitante (ex.: "Térreo", "Piso superior").
+    - `nivel` (int): Ordem vertical do andar (usada para gerar instruções "subir"/"descer").
+    - `imagem_planta_url` (str | None): Caminho estático da planta baixa 2D (SVG/PNG/JPG/WEBP).
+    - `largura_metros`, `altura_metros` (Decimal | None): Dimensões reais do piso em metros.
+    - `ativo` (bool): Controla exposição pública e navegabilidade dos nós do piso.
     """
     __tablename__ = "pisos"
 

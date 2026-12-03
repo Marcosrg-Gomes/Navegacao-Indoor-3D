@@ -1,5 +1,12 @@
 """
-Modelo SQLAlchemy para Nó (Node) do grafo.
+Modelo SQLAlchemy para `No` (vértice do grafo de navegação, tabela `nos`) e enum `TipoNo`.
+
+Responsabilidades arquiteturais:
+- Representar cada ponto navegável posicionado em um `Piso` com coordenadas normalizadas
+  (`coord_x`, `coord_y` obrigatoriamente em `[0, 1]` via `CheckConstraint`).
+- Servir de âncora tanto para lojas/POIs (`Loja`, 1:1) e QR Codes (`QRCode`, 1:1) quanto
+  para conexões verticais entre pisos (`escada`, `escada_rolante`, `elevador`).
+- Conectar-se às arestas de saída (`arestas_origem`) e entrada (`arestas_destino`).
 """
 from typing import List, Optional
 from datetime import datetime
@@ -15,7 +22,10 @@ from app.codes import new_code
 
 class TipoNo(str, enum.Enum):
     """
-    Tipos válidos para um Nó.
+    Tipos válidos para um Nó do grafo de navegação.
+
+    Os tipos `escada`, `escada_rolante` e `elevador` habilitam conexões entre pisos
+    diferentes; somente `elevador` preserva acessibilidade em rotas "Sem escadas".
     """
     corredor = "corredor"
     loja = "loja"
@@ -30,6 +40,10 @@ class TipoNo(str, enum.Enum):
 class No(Base):
     """
     Entidade que representa um Nó (ponto) de navegação no piso.
+
+    Restrições de banco:
+    - `ck_no_coord_x` e `ck_no_coord_y`: garantem coordenadas normalizadas no intervalo [0, 1].
+    - `codigo` único e obrigatório para sincronização com `anchors` da cena 3D.
     """
     __tablename__ = "nos"
     __table_args__ = (

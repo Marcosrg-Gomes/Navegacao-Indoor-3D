@@ -1,6 +1,15 @@
+/**
+ * Compilação e amostragem de progresso sobre rotas autorizadas pela API.
+ *
+ * Valida estritamente o contrato de `RotaResponse` (`nos`, `etapas`,
+ * `distancia_exata_metros`, conectores verticais e soma total) antes de construir
+ * um `SimulationTrack`, e oferece amostragem determinística em $O(\log N)$ via
+ * busca binária sem interpolar coordenadas entre pisos diferentes.
+ */
 import type { EtapaRota, NoRota, RotaResponse } from "../types";
 import type { PositionEstimate } from "./types";
 
+/** Trecho individual da trilha de simulação entre dois nós consecutivos da rota. */
 export type SimulationSegment = {
   from: NoRota;
   to: NoRota;
@@ -13,6 +22,7 @@ export type SimulationSegment = {
   startProgress?: number;
 };
 
+/** Trilha completa compilada para um shopping e revisão de grafo específicos. */
 export type SimulationTrack = {
   shoppingCode: string;
   revision: string;
@@ -22,6 +32,7 @@ export type SimulationTrack = {
   destination: NoRota;
 };
 
+/** Instantâneo amostrado da posição e etapa corrente a uma dada distância percorrida. */
 export type SimulationProgress = {
   position: PositionEstimate;
   traveledMeters: number;
@@ -31,20 +42,24 @@ export type SimulationProgress = {
   arrived: boolean;
 };
 
+/** Lança um erro de contrato caso a invariante informada não seja satisfeita. */
 function invariant(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+/** Valida IDs inteiros positivos e coordenadas normalizadas `[0, 1]` de um nó de rota. */
 function validNode(node: NoRota): boolean {
   return Number.isInteger(node.id) && node.id > 0 && Number.isInteger(node.piso_id) && node.piso_id > 0 &&
     [node.coord_x, node.coord_y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1);
 }
 
+/** Confirma se a etapa da rota corresponde exatamente ao par origem/destino e pisos esperados. */
 function matches(step: EtapaRota, from: NoRota, to: NoRota): boolean {
   return step.no_origem_id === from.id && step.no_destino_id === to.id &&
     step.piso_origem_id === from.piso_id && step.piso_destino_id === to.piso_id;
 }
 
+/** Calcula o rumo em graus (`0` = norte/topo da planta, `90` = direita) entre dois nós. */
 function heading(from: NoRota, to: NoRota): number {
   const dx = to.coord_x - from.coord_x;
   const dy = to.coord_y - from.coord_y;
@@ -52,7 +67,16 @@ function heading(from: NoRota, to: NoRota): number {
   return Math.atan2(dx, -dy) * 180 / Math.PI;
 }
 
-/** Compila somente o caminho autorizado pela API; não procura rotas no cliente. */
+/**
+ * Compila somente o caminho autorizado pela API; não procura rotas no cliente.
+ *
+ * Verifica consistência entre `route.nos`, `route.etapas`, conectores verticais
+ * (`escada`, `escada_rolante`, `elevador`) e somatório de `distancia_exata_metros`.
+ *
+ * @param route - Resposta validada de `POST /api/routes`.
+ * @param shoppingCode - Código do shopping ativo na sessão.
+ * @throws Error quando qualquer campo obrigatório da rota está ausente ou inconsistente.
+ */
 export function buildSimulationTrack(route: RotaResponse, shoppingCode: string): SimulationTrack {
   invariant(route.sucesso && !!shoppingCode && !!route.revisao && route.nos.length >= 1,
     "Escolha uma rota válida antes de iniciar a demonstração.");
@@ -86,7 +110,14 @@ export function buildSimulationTrack(route: RotaResponse, shoppingCode: string):
   return { shoppingCode, revision: route.revisao, segments, totalMeters, arrival: { ...arrival }, destination: { ...last } };
 }
 
-/** Uma mesma distância sempre produz a mesma posição, qualquer que seja o FPS. */
+/**
+ * Uma mesma distância sempre produz a mesma posição, qualquer que seja o FPS.
+ *
+ * @param track - Trilha compilada por `buildSimulationTrack`.
+ * @param traveledMeters - Distância acumulada percorrida em metros (`>= 0`).
+ * @param observedAt - Timestamp da amostra (ms).
+ * @returns Progresso atualizado com posição interpolada (apenas no mesmo piso) e etapa ativa.
+ */
 export function sampleSimulation(track: SimulationTrack, traveledMeters: number, observedAt: number): SimulationProgress {
   invariant(Number.isFinite(traveledMeters) && traveledMeters >= 0 && Number.isFinite(observedAt), "Progresso inválido.");
   const traveled = track.totalMeters - traveledMeters <= 1e-9 ? track.totalMeters : traveledMeters;

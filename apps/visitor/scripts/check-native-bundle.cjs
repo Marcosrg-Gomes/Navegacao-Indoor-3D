@@ -1,3 +1,11 @@
+/**
+ * Script de verificação de isolamento do bundle nativo (`npm run build:native`).
+ *
+ * Lê os source maps gerados em `dist-native` (Android e iOS) e falha caso
+ * alguma dependência exclusiva da versão web (`three`, `@react-three/*` ou
+ * implementações `*.web` do mapa 3D e superfície de gestos) tenha vazado para
+ * o empacotamento nativo.
+ */
 const fs = require('node:fs');
 const path = require('node:path');
 const directory = path.resolve(__dirname, '../dist-native');

@@ -3,6 +3,15 @@ config.py — Configuração Central do Mini Shopping
 
 Este é o único arquivo que o usuário precisa editar para personalizar o projeto.
 Todas as dimensões estão em metros (1 unidade Blender = 1 metro).
+
+Papel no pipeline 3D e de navegação:
+  - Define a planta paramétrica de dois pavimentos (Térreo em Z = 0,0 m e
+    Mezanino em Z = 4,7 m sobre laje de 0,5 m a partir de Z = 4,2 m).
+  - Centraliza o catálogo das 22 lojas (E01-E06, D01-D06, ME01-ME05, MD01-MD05),
+    circulação vertical (escadas rolantes, elevador panorâmico, escada monumental),
+    praça de alimentação, 4 sanitários, mobiliário, iluminação e câmeras.
+  - Atua como fonte única da verdade compartilhada entre os construtores Blender
+    e o gerador do grafo de navegação/plantas SVG (`navigation.py`).
 """
 
 # =============================================================================
@@ -10,18 +19,26 @@ Todas as dimensões estão em metros (1 unidade Blender = 1 metro).
 # =============================================================================
 
 CONFIG = {
-
+    # Folgas mínimas de caminhabilidade (em metros) usadas na geração do grafo
+    # de navegação para evitar que âncoras colidam com portas, vãos ou móveis.
     "navigation": {
-        "door_clearance": 0.6,
-        "front_bridge_clearance": 1.0,
-        "rear_side_clearance": 1.0,
-        "landing_clearance": 0.6,
+        "door_clearance": 0.6,        # Afastamento frontal da âncora até a soleira/porta
+        "front_bridge_clearance": 1.0, # Folga entre a travessia e a borda do átrio
+        "rear_side_clearance": 1.0,   # Corredor lateral externo à praça de alimentação
+        "landing_clearance": 0.6,     # Folga de desembarque no elevador e escadas rolantes
     },
+    # Coordenadas e dimensões dos equipamentos de circulação vertical no átrio central.
     "vertical_circulation": {
-        "escalators": {"start_y": -4.5, "length": 9.0, "width": 1.2, "spacing": 0.3,
-                       "platform_length": 1.2},
-        "elevator": {"x": 0.0, "y": 8.5, "radius": 1.4},
+        "escalators": {
+            "start_y": -4.5,          # Início da rampa no térreo (eixo Y, em metros)
+            "length": 9.0,            # Projeção horizontal da rampa até Y = +4,5 m
+            "width": 1.2,             # Largura útil de cada escada rolante
+            "spacing": 0.3,           # Vão entre as escadas de subida (E) e descida (D)
+            "platform_length": 1.2,   # Comprimento dos patamares de entrada/saída
+        },
+        "elevator": {"x": 0.0, "y": 8.5, "radius": 1.4},  # Torre cilíndrica ao norte do átrio
     },
+    # Dimensões dos blocos sanitários no fundo do Térreo ("T") e Mezanino ("M").
     "restroom_layout": {
         "T": {"width": 6.4, "depth": 5.2, "back_margin": 0.8, "side_margin": 0.2, "door_offset": 1.6},
         "M": {"width": 5.6, "depth": 4.6, "back_margin": 0.4, "side_margin": 0.15, "door_offset": 1.35},
@@ -544,7 +561,20 @@ CONFIG = {
 # =============================================================================
 
 def validate_config(cfg: dict) -> None:
-    """Valida os valores básicos antes de calcular o layout derivado."""
+    """
+    Valida os valores básicos antes de calcular o layout derivado.
+
+    Garante que dimensões estruturais principais sejam estritamente positivas
+    e que a cota caminhável do mezanino (`mezzanine.floor_z`) fique acima da
+    base da laje estrutural (`mezzanine.height`).
+
+    Args:
+        cfg: Dicionário de configuração no formato de `CONFIG`.
+
+    Raises:
+        ValueError: Se qualquer dimensão obrigatória for <= 0 ou a cota do
+            piso do mezanino estiver inconsistente com a laje.
+    """
     positive_dimensions = (
         ("shopping.width", cfg["shopping"]["width"]),
         ("shopping.length", cfg["shopping"]["length"]),
@@ -559,10 +589,26 @@ def validate_config(cfg: dict) -> None:
     if cfg["mezzanine"]["floor_z"] <= cfg["mezzanine"]["height"]:
         raise ValueError("mezzanine.floor_z deve estar acima da laje estrutural.")
 
+
 def get_derived(cfg: dict) -> dict:
     """
     Calcula dimensões derivadas para evitar repetição de cálculos nos módulos.
     Retorna um dicionário com valores prontos para uso.
+
+    Inclui meias dimensões do edifício, limites do vão do átrio central,
+    largura e centros das passarelas do mezanino e o dicionário
+    `store_positions` com coordenadas 3D exatas (em metros) de cada uma das
+    22 lojas ao longo dos lados Esquerdo ("E", X < 0) e Direito ("D", X > 0).
+
+    Args:
+        cfg: Dicionário de configuração no formato de `CONFIG`.
+
+    Returns:
+        Dicionário com constantes derivadas e posições individuais das lojas.
+
+    Raises:
+        ValueError: Se o vão do átrio inviabilizar passarelas, se houver códigos
+            de loja duplicados ou se alguma loja exceder as paredes externas.
     """
     validate_config(cfg)
     s = cfg["shopping"]
@@ -574,14 +620,23 @@ def get_derived(cfg: dict) -> dict:
     half_l = s["length"] / 2.0
     half_w = s["width"] / 2.0
     div_t = st.get("wall_thickness", 0.15)
+    # Início da primeira loja no eixo Y após o hall de entrada frontal (Sul).
     start_y = -half_l + cfg["entrance"]["depth"] + st["start_offset"]
     atrium_half_width = mz["atrium_opening"] / 2.0
+    # Cada passarela do mezanino ocupa a faixa entre o vão do átrio e a vitrine.
     walkway_width = c["width"] / 2.0 - atrium_half_width
     atrium_start_y = -half_l + s["wall_thickness"] + cfg["entrance"]["depth"] + st["start_offset"]
-    atrium_end_y = (half_l - s["wall_thickness"] - cfg["food_court"]["depth"]
-                    - cfg["food_court"]["offset_from_back"] - 2.0)
+    atrium_end_y = (
+        half_l
+        - s["wall_thickness"]
+        - cfg["food_court"]["depth"]
+        - cfg["food_court"]["offset_from_back"]
+        - 2.0
+    )
     if walkway_width <= 0 or atrium_half_width <= 0 or atrium_end_y <= atrium_start_y:
-        raise ValueError("O vão do átrio deve deixar passarelas laterais e comprimento livre positivos.")
+        raise ValueError(
+            "O vão do átrio deve deixar passarelas laterais e comprimento livre positivos."
+        )
 
     catalog_by_code = {item["code"]: item for item in catalog}
 
@@ -589,7 +644,9 @@ def get_derived(cfg: dict) -> dict:
         raise ValueError("O catálogo contém códigos de loja duplicados.")
 
     def compute_positions(side_code, is_mz):
+        """Calcula retângulos e âncoras de vitrine para uma fileira de lojas."""
         corridor_half = c["width"] / 2.0
+        # Lado E fica em X negativo (Oeste); lado D em X positivo (Leste).
         sign = -1 if side_code == "E" else 1
         count = mz["count_per_side"] if is_mz else st["count_per_side"]
         prefix = "M" if is_mz else ""
@@ -610,6 +667,7 @@ def get_derived(cfg: dict) -> dict:
             cy = curr_y + w / 2.0
 
             inner_x = sign * corridor_half
+            # Quando há recuo arquitetônico, a vitrine avança para dentro da loja.
             vitrine_x = inner_x + (sign * recuo if recuo > 0 else 0.0)
             outer_x = sign * (corridor_half + d)
             center_x = (inner_x + outer_x) / 2.0
@@ -633,6 +691,7 @@ def get_derived(cfg: dict) -> dict:
                 "is_mezzanine": is_mz,
                 "side": side_code,
             }
+            # Avança no eixo Y somando a testada da loja e a divisória interna.
             curr_y += w + div_t
         return res
 
@@ -641,11 +700,14 @@ def get_derived(cfg: dict) -> dict:
         for side in ("E", "D"):
             store_positions.update(compute_positions(side, is_mz))
 
-    store_side_width = (half_w - c["width"] / 2.0 - s["wall_thickness"])
+    store_side_width = half_w - c["width"] / 2.0 - s["wall_thickness"]
 
     def row_length(is_mz):
-        return max((p["end_y"] - start_y for p in store_positions.values()
-                    if p["is_mezzanine"] == is_mz), default=0.0)
+        """Retorna a extensão total ocupada pelas lojas de um pavimento."""
+        return max(
+            (p["end_y"] - start_y for p in store_positions.values() if p["is_mezzanine"] == is_mz),
+            default=0.0,
+        )
 
     return {
         "half_length": half_l,
@@ -679,12 +741,28 @@ def get_derived(cfg: dict) -> dict:
 
 
 def get_navigation_layout(cfg=None):
+    """
+    Deriva pontos de conexão do grafo de navegação e metadados dos sanitários.
+
+    Calcula as coordenadas Y de embarque/desembarque das escadas rolantes, do
+    saguão do elevador panorâmico, das passarelas de cruzamento do átrio e da
+    travessia traseira, além da posição das portas dos 4 banheiros (2 no
+    térreo e 2 no mezanino).
+
+    Args:
+        cfg: Dicionário de configuração opcional (usa `CONFIG` se omitido).
+
+    Returns:
+        Dicionário com cotas Y da circulação vertical e lista `restrooms`.
+    """
     cfg = cfg or CONFIG
     d = get_derived(cfg)
     esc = cfg["vertical_circulation"]["escalators"]
     lift = cfg["vertical_circulation"]["elevator"]
     nav = cfg["navigation"]
+    # Centro aproximado do patamar superior das escadas rolantes no mezanino.
     top_y = esc["start_y"] + esc["length"] + esc["platform_length"] / 2
+    # Ponto de espera à frente do eixo do elevador (face sul da torre cilíndrica).
     lobby_y = lift["y"] - lift["radius"] - nav["landing_clearance"]
     restrooms = []
     for prefix in ("T", "M"):
@@ -692,20 +770,56 @@ def get_navigation_layout(cfg=None):
         front_y = d["back_wall_y"] - wc["depth"] - wc["back_margin"]
         for side, sex in [(-1, "MASC"), (1, "FEM")]:
             suffix = sex if prefix == "T" else ("MASC_PCD" if side < 0 else "FEM_FAMILIA")
-            center_x = side * (d["half_width"] - cfg["shopping"]["wall_thickness"] - wc["width"] / 2 - wc["side_margin"])
+            center_x = side * (
+                d["half_width"]
+                - cfg["shopping"]["wall_thickness"]
+                - wc["width"] / 2
+                - wc["side_margin"]
+            )
             code = f"BANHEIRO_{prefix}_{suffix}"
-            restrooms.append(dict(wc, prefix=prefix, side=side, code=code,
-                center_x=center_x, front_y=front_y, door_x=center_x-side*wc["door_offset"],
-                anchor_code=f"{prefix}_BANHEIRO_{suffix}", nav_object=f"NAV_{code}",
-                object_prefix=f"AREA_WC_{prefix}_{'Masc' if side < 0 else 'Fem'}" + ("_PCD" if prefix == "M" and side < 0 else "_Familia" if prefix == "M" else ""),
-                name=("Banheiro masculino" if side < 0 else "Banheiro feminino") +
-                     (" — térreo" if prefix == "T" else " PCD — mezanino" if side < 0 else " / família — mezanino")))
-    return {"escalator_bottom_y": esc["start_y"]-esc["platform_length"]-nav["landing_clearance"],
-            "escalator_top_y": top_y, "lobby_y": lobby_y, "elevator_x": lift["x"],
-            "bridge_start_y": esc["start_y"]+esc["length"],
-            "bridge_end_y": lift["y"]-lift["radius"],
-            "rear_crossing_y": d["mz_atrium_end_y"]+nav["front_bridge_clearance"],
-            "restrooms": restrooms}
+            restrooms.append(
+                dict(
+                    wc,
+                    prefix=prefix,
+                    side=side,
+                    code=code,
+                    center_x=center_x,
+                    front_y=front_y,
+                    door_x=center_x - side * wc["door_offset"],
+                    anchor_code=f"{prefix}_BANHEIRO_{suffix}",
+                    nav_object=f"NAV_{code}",
+                    object_prefix=(
+                        f"AREA_WC_{prefix}_{'Masc' if side < 0 else 'Fem'}"
+                        + (
+                            "_PCD"
+                            if prefix == "M" and side < 0
+                            else "_Familia"
+                            if prefix == "M"
+                            else ""
+                        )
+                    ),
+                    name=(
+                        ("Banheiro masculino" if side < 0 else "Banheiro feminino")
+                        + (
+                            " — térreo"
+                            if prefix == "T"
+                            else " PCD — mezanino"
+                            if side < 0
+                            else " / família — mezanino"
+                        )
+                    ),
+                )
+            )
+    return {
+        "escalator_bottom_y": esc["start_y"] - esc["platform_length"] - nav["landing_clearance"],
+        "escalator_top_y": top_y,
+        "lobby_y": lobby_y,
+        "elevator_x": lift["x"],
+        "bridge_start_y": esc["start_y"] + esc["length"],
+        "bridge_end_y": lift["y"] - lift["radius"],
+        "rear_crossing_y": d["mz_atrium_end_y"] + nav["front_bridge_clearance"],
+        "restrooms": restrooms,
+    }
 
 
 DERIVED = get_derived(CONFIG)

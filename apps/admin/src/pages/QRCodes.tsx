@@ -1,3 +1,20 @@
+/**
+ * @file src/pages/QRCodes.tsx
+ * @description Página de gestão e impressão em folha de QR Codes vinculados a nós do mapa.
+ *
+ * Responsabilidades:
+ * - Lista os QR Codes cadastrados e seus respectivos nós de origem, renderizando cada cartão via `<QrCodeViewer />`.
+ * - Permite gerar novos QR Codes (com token automático UUID ou personalizado), editar disponibilidade/vínculo,
+ *   excluir e acionar impressão otimizada (`window.print()` com classes `.no-print`).
+ *
+ * Rotas/Abas: Rota `/qr` ("QR Codes").
+ * Chamadas de API:
+ * - `GET /api/admin/qr-codes`
+ * - `GET /api/admin/nodes`
+ * - `POST /api/admin/qr-codes`
+ * - `PUT /api/admin/qr-codes/{id}`
+ * - `DELETE /api/admin/qr-codes/{id}`
+ */
 import { useEffect, useState } from "react";
 import { api } from "../services/api";
 import { useToast } from "../toast";
@@ -6,6 +23,9 @@ import { Modal } from "../components/Modal";
 import { FormField } from "../components/FormField";
 import { QrCodeViewer } from "../components/QrCodeViewer";
 
+/**
+ * Tela de criação, visualização, edição e impressão de QR Codes de localização indoor.
+ */
 export default function QRCodes() {
   const toast = useToast();
   const [itens, setItens] = useState<QRCodeType[]>([]);
@@ -21,6 +41,7 @@ export default function QRCodes() {
     ativo: true,
   });
 
+  /** Carrega todos os QR Codes e nós disponíveis em paralelo. */
   async function loadData() {
     setLoading(true);
     try {
@@ -41,6 +62,7 @@ export default function QRCodes() {
     loadData();
   }, []);
 
+  /** Abre o modal em modo criação apontando inicialmente para o primeiro nó existente. */
   function startCreate() {
     setEditing(null);
     setForm({
@@ -51,6 +73,7 @@ export default function QRCodes() {
     setModalOpen(true);
   }
 
+  /** Valida nó associado e cria ou atualiza o QR Code na API. */
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.no_id) {
@@ -64,6 +87,7 @@ export default function QRCodes() {
         no_id: Number(form.no_id),
         ativo: form.ativo,
       };
+      // Só envia `token` quando preenchido manualmente; vazio instrui o backend a gerar UUID
       if (form.token.trim()) {
         payload.token = form.token.trim();
       }
@@ -83,6 +107,7 @@ export default function QRCodes() {
     }
   }
 
+  /** Remove um QR Code após confirmação explícita do administrador. */
   async function handleDelete(item: QRCodeType) {
     if (!window.confirm(`Excluir o QR Code com token "${item.token}"?`)) return;
     try {
@@ -156,7 +181,7 @@ export default function QRCodes() {
         </div>
       )}
 
-      {/* Modal de Criação */}
+      {/* Modal de Criação / Edição */}
       {modalOpen && (
         <Modal title={editing ? "Editar QR Code" : "Gerar Novo QR Code"} onClose={() => setModalOpen(false)}>
           <form onSubmit={handleSubmit}>

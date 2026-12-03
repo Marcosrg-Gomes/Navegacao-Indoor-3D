@@ -1,3 +1,10 @@
+/**
+ * @file FloorSwitcher.tsx
+ * @description Seletor flutuante de pavimento exibido sobre o mapa principal (Web e Native).
+ *
+ * Permite ao visitante inspecionar qualquer piso do shopping sem perder o estado da rota
+ * e fecha o menu suspenso automaticamente ao trocar o piso selecionado.
+ */
 import { useEffect, useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/AppText";
@@ -6,11 +13,21 @@ import { WayfindingIcon } from "./WayfindingIcon";
 
 type Floor = { id: number; nome: string };
 
+/**
+ * Botão dropdown flutuante para troca rápida de pavimento sobre o canvas 2D/3D.
+ *
+ * @param props Propriedades do seletor.
+ * @param props.floors Lista de pisos disponíveis.
+ * @param props.currentId ID do piso atualmente visível no mapa.
+ * @param props.top Deslocamento superior em pixels para respeitar safe-area/barra de busca.
+ * @param props.onSelect Callback acionado ao escolher um novo piso.
+ */
 export function FloorSwitcher({ floors, currentId, top, onSelect }: {
   floors: Floor[]; currentId?: number; top: number; onSelect: (floorId: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const current = floors.find((floor) => floor.id === currentId) ?? floors[0];
+  // Fecha o menu suspenso sempre que o piso ativo muda externamente (ex.: troca automática pela rota).
   useEffect(() => setOpen(false), [currentId]);
   if (!current) return null;
   return <View style={[styles.wrapper, { top }]}>

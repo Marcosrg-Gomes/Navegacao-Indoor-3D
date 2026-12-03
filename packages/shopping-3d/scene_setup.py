@@ -1,11 +1,14 @@
 """
 scene_setup.py — Configuração e limpeza da cena
 
-Responsabilidades:
-  1. Criar a hierarquia de Collections do projeto.
-  2. Limpar apenas os objetos e Collections do projeto (sem tocar em externos).
-  3. Configurar unidades e engine de renderização.
-  4. Configurar o mundo (World) com iluminação ambiente.
+Responsabilidades no pipeline 3D:
+  1. Criar a hierarquia de Collections do projeto (`MINI_SHOPPING` e sub-níveis).
+  2. Limpar apenas os objetos e Collections do projeto (sem tocar em externos),
+     removendo também blocos de dados órfãos (meshes, curvas, luzes, câmeras).
+  3. Configurar unidades métricas (1 unidade = 1 m) e engine de renderização
+     (`BLENDER_EEVEE_NEXT`, `BLENDER_EEVEE` ou `CYCLES`).
+  4. Configurar o mundo (World) com céu físico Nishita/Multiple Scattering para
+     iluminação zenital natural através da claraboia.
 """
 
 import bpy
@@ -250,6 +253,10 @@ def switch_viewport_to_rendered(mode: str = 'RENDERED', to_camera: bool = True) 
     """
     Muda automaticamente o modo de exibição (Shading) de todas as 3D Viewports abertas
     para 'RENDERED' ou 'MATERIAL' e coloca a visão na câmera principal.
+
+    Args:
+        mode: Modo de shading do viewport (`'RENDERED'`, `'MATERIAL'`, `'SOLID'`).
+        to_camera: Se `True`, força a perspectiva da câmera ativa.
     """
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
@@ -268,6 +275,11 @@ def setup_world(world_color: tuple = (0.9, 0.9, 1.0), strength: float = 0.8, use
     """
     Configura o World do Blender com Céu Físico Nishita ou luz ambiente suave.
     Permite iluminação natural zenital realista através da claraboia do shopping.
+
+    Args:
+        world_color: Cor RGB de fallback caso o nó de céu físico não esteja disponível.
+        strength: Intensidade do nó Background do World.
+        use_physical_sky: Se `True`, tenta conectar `ShaderNodeTexSky`.
     """
     log_info("Configurando World (Céu Físico Nishita / Iluminação Externa)...")
 

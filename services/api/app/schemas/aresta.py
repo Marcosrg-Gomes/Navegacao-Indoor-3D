@@ -1,3 +1,4 @@
+"""Contratos de criação, alteração e leitura dos segmentos do grafo de navegação."""
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Optional
 from datetime import datetime

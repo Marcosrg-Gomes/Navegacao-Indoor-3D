@@ -1,3 +1,15 @@
+/**
+ * @file src/components/Icon.tsx
+ * @description Biblioteca enxuta de ícones vetoriais SVG em traço único para o Painel Admin.
+ *
+ * Responsabilidades:
+ * - Centraliza os caminhos SVG (`paths`) alinhados visualmente ao app do visitante (`WayfindingIcon`).
+ * - Exporta o tipo `IconName` e o componente decorativo `<Icon />` (`aria-hidden="true"`).
+ *
+ * Rotas/Abas: Usado na barra lateral (`App.tsx`) e nos cabeçalhos/cartões de `Dashboard.tsx`.
+ * Chamadas de API: Nenhuma.
+ */
+
 /** Ícones de traço único, mesmo desenho do app do visitante (WayfindingIcon). */
 const paths = {
   dashboard: "M4 4h7v7H4V4m9 0h7v4h-7V4m0 6h7v10h-7V10M4 13h7v7H4v-7",
@@ -16,8 +28,16 @@ const paths = {
   arrow: "M4 12h16m-6-6 6 6-6 6",
 } as const;
 
+/** Identificadores válidos de ícones suportados pelo componente `Icon`. */
 export type IconName = keyof typeof paths;
 
+/**
+ * Renderiza um ícone SVG decorativo herdando a cor do texto (`currentColor`).
+ *
+ * @param props.name Nome do ícone presente no dicionário `paths`.
+ * @param props.size Largura e altura em pixels (padrão `18`).
+ * @param props.className Classe CSS opcional.
+ */
 export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">

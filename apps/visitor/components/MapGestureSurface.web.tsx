@@ -1,8 +1,25 @@
+/**
+ * @file MapGestureSurface.web.tsx
+ * @description Superfície de gestos e teclado para o mapa 2D no navegador (Web).
+ *
+ * Suporta:
+ * - Arrasto com mouse/toque via Pointer Events (`setPointerCapture` somente após limiar de 4px para
+ *   não engolir cliques em nós da planta).
+ * - Pinça multi-toque (2 ponteiros) e zoom ancorado no cursor via roda do mouse (`wheel` não-passivo)
+ *   ou duplo clique.
+ * - Navegação acessível por teclado (`ArrowUp/Down/Left/Right` para pan, `+`/`=`/`-` para zoom).
+ *
+ * Variante nativa correspondente: `MapGestureSurface.native.tsx`.
+ */
 import { useEffect, useRef } from "react";
 import type { PointerEvent } from "react";
 import type { MapGestureProps } from "./MapGestureSurface.types";
 import { clampView, zoomAt } from "./mapViewport";
 
+/**
+ * Container DOM interativo que traduz eventos de ponteiro, scroll e teclado em atualizações de `MapView`.
+ * Expõe atributos `data-zoom`, `data-pan-x`, `data-pan-y` e `data-rotation` para depuração e testes E2E.
+ */
 export function MapGestureSurface(props: MapGestureProps) {
   const element = useRef<HTMLDivElement>(null);
   const live = useRef(props); live.current = props;
@@ -21,6 +38,7 @@ export function MapGestureSurface(props: MapGestureProps) {
     pointers.current.delete(event.pointerId);
     gesture.current = pointers.current.size ? { ...metrics(), view: live.current.view } : null;
   }
+  // Listener nativo `wheel` com `passive: false` para impedir rolagem da página ao dar zoom no mapa.
   useEffect(() => {
     const surface = element.current!;
     const wheel = (event: WheelEvent) => {
@@ -28,6 +46,7 @@ export function MapGestureSurface(props: MapGestureProps) {
       const { view, bounds, onChange, onDrag } = live.current;
       onDrag("zoom");
       const rect = surface.getBoundingClientRect();
+      // Normaliza delta entre modos pixel (0), linha (1) e página (2).
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1);
       onChange(zoomAt(view, view.zoom * Math.exp(-delta * .002), bounds, { x: event.clientX - rect.left, y: event.clientY - rect.top }));
     };

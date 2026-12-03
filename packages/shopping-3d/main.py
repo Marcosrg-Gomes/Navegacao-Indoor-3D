@@ -1,6 +1,15 @@
 """
 main.py — Orquestrador principal do Mini Shopping no Blender (Dois Pavimentos)
 
+Papel no pipeline 3D:
+  - Resolve o diretório do pacote mesmo quando executado no Text Editor do Blender.
+  - Recarrega os submódulos (`importlib.reload`) para permitir iteração rápida.
+  - Coordena as 21 etapas da geração procedural em `run_project()`: limpeza,
+    cena/world, collections, materiais, arquitetura, guarda-corpos, circulação
+    vertical, entrada, escada monumental, 22 lojas, praça de alimentação,
+    4 sanitários, mobiliário, quiosques, totens, letreiros, interiores,
+    iluminação, âncoras de navegação (`09_NAVEGACAO`), câmeras e painel UI.
+
 Instruções de execução no Blender:
   1. Abra o Blender (versão 3.6 LTS, 4.x, 5.x ou superior).
   2. Mude para a aba "Scripting" no topo.
@@ -21,7 +30,17 @@ import importlib
 import bpy
 
 def _resolve_script_directory() -> str:
-    """Detecta confiavelmente o diretório onde os scripts estão localizados."""
+    """
+    Detecta confiavelmente o diretório onde os scripts estão localizados.
+
+    Verifica, em ordem de prioridade: `__file__`, o arquivo aberto no Text
+    Editor ativo do Blender, qualquer texto em `bpy.data.texts` e diretórios
+    de fallback do workspace contendo `config.py`.
+
+    Returns:
+        Caminho absoluto do diretório raiz de `shopping-3d`, ou `None` se não
+        for encontrado.
+    """
     if "__file__" in globals() and __file__:
         f_dir = os.path.dirname(os.path.abspath(__file__))
         if os.path.exists(os.path.join(f_dir, "config.py")):
@@ -125,6 +144,17 @@ from utils.logging import (
 def run_project(options: dict = None) -> bool:
     """
     Executa a geração procedural completa do Mini Shopping de Dois Pavimentos.
+
+    Recalcula `config.DERIVED` em memória sem quebrar referências importadas,
+    constrói todas as camadas geométricas habilitadas em `options` e
+    `CONFIG["features"]`, cria os empties de navegação em `09_NAVEGACAO` e,
+    fora do modo background, renderiza `renders/preview_mezanino.png`.
+
+    Args:
+        options: Dicionário de flags de execução (usa `RUN_OPTIONS` por padrão).
+
+    Returns:
+        `True` se toda a cena foi gerada sem exceções; `False` caso contrário.
     """
     if options is None:
         options = RUN_OPTIONS

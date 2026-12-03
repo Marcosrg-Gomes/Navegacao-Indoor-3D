@@ -1,3 +1,4 @@
+"""Contratos das categorias usadas para classificar e filtrar destinos públicos."""
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional
 from datetime import datetime

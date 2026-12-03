@@ -1,3 +1,4 @@
+"""Contratos de pisos, ordem vertical e metadados necessários para as plantas."""
 from app.codes import Code, new_code
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional

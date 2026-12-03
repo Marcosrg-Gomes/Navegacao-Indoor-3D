@@ -1,9 +1,18 @@
+/**
+ * Máquina de estados pura (reducer) da sessão de posicionamento do visitante.
+ *
+ * Controla confirmações de posição (`confirm`), reinicializações (`reset`/`stop`),
+ * ciclo de simulação (`start`, `pause`, `resume`, `speed`, `tick`) e recálculos
+ * (`reroute`, `rerouted`, `failed`). O campo `generation` protege contra eventos
+ * assíncronos ou ticks enfileirados de sessões anteriores.
+ */
 import type { No, RotaResponse } from "../types";
 import type { LocationSource, PositionEstimate, PositionSession } from "./types";
 import { buildSimulationTrack } from "./routeProgress";
 import { advanceSimulation, createSimulationMotion, SIMULATION_SPEEDS, type SimulationSpeed, type SimulationMotion } from "./simulation";
 import type { SimulationTick } from "./providers/Simulation";
 
+/** Estado inicial limpo da sessão de posicionamento antes da definição de origem. */
 export const initialPositionSession: PositionSession = {
   confirmed: null,
   simulated: null,
@@ -12,6 +21,7 @@ export const initialPositionSession: PositionSession = {
   generation: 0,
 };
 
+/** Eventos aceitos por `positionSessionReducer`. */
 export type PositionEvent =
   | { type: "confirm"; node: No; shoppingCode: string; source: LocationSource; at: number; revision: string | null }
   | { type: "reset" }
@@ -25,15 +35,29 @@ export type PositionEvent =
   | { type: "failed"; generation: number }
   | SimulationTick;
 
+/**
+ * Retorna a posição atual da sessão: prioriza a estimativa simulada quando
+ * ativa ou recorre à última posição física confirmada.
+ */
 export function currentPosition(session: PositionSession): PositionEstimate | null {
   return session.simulated ?? session.confirmed?.estimate ?? null;
 }
 
+/** Verifica se um par `(x, y)` pertence ao intervalo normalizado `[0, 1]`. */
 function validCoordinates(x: number, y: number): boolean {
   return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1;
 }
 
-/** Transições puras: tempo vem dos eventos, nunca de um relógio oculto. */
+/**
+ * Transições puras: tempo vem dos eventos, nunca de um relógio oculto.
+ *
+ * Regras principais:
+ * - `confirm`: valida nó ativo e coordenadas `[0, 1]`, limpa simulação e incrementa `generation`.
+ * - `start`: exige `status === "idle"`, origem confirmada coincidente com `route.nos[0]` e revisão idêntica.
+ * - `pause`/`resume`/`reroute`: incrementam `generation` para descartar ticks em voo.
+ * - `rerouted`/`failed`: só aplicam se `generation` coincidir com a sessão atual em `"rerouting"`.
+ * - `tick`: avança a simulação apenas quando `status === "running"` e `generation` coincide.
+ */
 export function positionSessionReducer(state: PositionSession, event: PositionEvent): PositionSession {
   switch (event.type) {
     case "confirm": {

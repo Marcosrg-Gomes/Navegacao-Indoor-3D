@@ -1,9 +1,13 @@
 """
 architecture/vertical_circulation.py — Circulação Vertical Integrada (Escadas Rolantes e Elevador Panorâmico)
 
-Gera:
-  - Par de escadas rolantes centrais (subida / descida) conectando o Térreo ao Mezanino (Z=0 a Z=4.7m)
-  - Elevador panorâmico de vidro cilíndrico com colunas de aço e cabine iluminada
+Papel no pipeline 3D e navegação:
+  - Constrói o par de escadas rolantes centrais no átrio (subida à esquerda,
+    descida à direita), de Y = -4,5 m até Y = +4,5 m e de Z = 0,0 m até Z = 4,7 m,
+    com patamares horizontais de 1,2 m alinhados às âncoras do grafo.
+  - Constrói a torre cilíndrica do elevador panorâmico em `(X = 0,0 m, Y = 8,5 m)`
+    com raio 1,4 m, pilares metálicos, anéis de travamento e cabine suspensa,
+    correspondente aos nós acessíveis `T_ELEVADOR` e `M_ELEVADOR`.
 """
 
 import bpy
@@ -30,6 +34,17 @@ def create_single_escalator(
     """
     Cria uma escada rolante completa com estrutura inclinada, degraus,
     balustradas de vidro e corrimão.
+
+    Args:
+        name_prefix: Prefixo dos objetos (ex.: `"ARQ_ESCADA_ROLANTE_Subida"`).
+        start_point: Coordenada inicial `(X, Y, Z_base)` na base da rampa.
+        length_y: Projeção horizontal no eixo Y (em metros).
+        height_z: Desnível vertical vencido entre pavimentos (em metros).
+        width_x: Largura útil da escada no eixo X (em metros).
+        collection: Collection `ESCADAS_ROLANTES` de destino.
+
+    Returns:
+        Lista com estrutura inclinada, 18 degraus, guarda-corpos, corrimãos e patamares.
     """
     objects = []
     sx, sy, sz = start_point
@@ -147,6 +162,16 @@ def create_single_escalator(
 def create_escalators(collection: bpy.types.Collection) -> list:
     """
     Cria um par centralizado de escadas rolantes (uma de subida, outra de descida).
+
+    Posiciona a escada de subida em `X = -(width + spacing) / 2` (-0,75 m) e a de
+    descida em `X = +(width + spacing) / 2` (+0,75 m), espelhando as coordenadas
+    calculadas em `navigation.py`.
+
+    Args:
+        collection: Collection `ESCADAS_ROLANTES`.
+
+    Returns:
+        Lista combinada dos objetos das duas escadas rolantes.
     """
     mz = CONFIG.get("mezzanine", {})
     height_z = mz.get("floor_z", 4.7)
@@ -193,6 +218,12 @@ def create_panoramic_elevator(collection: bpy.types.Collection) -> list:
     """
     Cria uma torre panorâmica de elevador de vidro cilíndrico com colunas de aço.
     Localizado no átrio, próximo à praça e escadas rolantes.
+
+    Args:
+        collection: Collection `ELEVADOR`.
+
+    Returns:
+        Lista contendo o eixo envidraçado, 4 colunas, 3 anéis estruturais e a cabine.
     """
     s = CONFIG["shopping"]
     mz = CONFIG.get("mezzanine", {})
@@ -301,6 +332,12 @@ def create_panoramic_elevator(collection: bpy.types.Collection) -> list:
 def build_vertical_circulation(collections: dict) -> dict:
     """
     Ponto de entrada do sistema de circulação vertical.
+
+    Args:
+        collections: Registro de collections do projeto.
+
+    Returns:
+        Dicionário com as chaves `"escalators"` e `"elevator"`.
     """
     log_section("Criando Circulação Vertical (Escadas Rolantes e Elevador)")
 

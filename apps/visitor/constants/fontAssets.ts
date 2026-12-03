@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 /**
+ * Mapa de ativos de fontes empacotados via `expo-font` na inicialização (`app/_layout.tsx`).
  * Apenas os quatro pesos usados. Importar o índice do pacote empacotaria as
  * 16 variações (~2,9 MB) no app e no build web.
  */

@@ -1,11 +1,11 @@
 """
 architecture/stairs.py — Escada monumental funcional de 2 lances com patamar
 
-Gera:
-  - Lance 1: Z=0.0m até Z=2.35m (13 degraus, acabamento em madeira/metal)
-  - Patamar intermediário: Z=2.35m
-  - Lance 2: Z=2.35m até Z=4.7m (13 degraus, chegando no mezanino)
-  - Guarda-corpo de vidro com corrimão metálico
+Papel no pipeline 3D:
+  - Conecta o Térreo (Z = 0,0 m) ao Mezanino (Z = 4,7 m) no quadrante Leste/Norte
+    (X ≈ 5,5 m, próximo ao fundo), usando dois lances de 13 degraus (0,18 m ×
+    0,28 m) separados por um patamar intermediário em Z = 2,35 m e protegidos
+    por guarda-corpo de vidro lateral.
 """
 
 import bpy
@@ -19,6 +19,12 @@ from materials import MatNames
 def create_monumental_stairs(collection: bpy.types.Collection) -> list:
     """
     Cria escada monumental funcional de dois lances conectando o térreo ao mezanino.
+
+    Args:
+        collection: Collection `ESCADAS` (ou `01_ARQUITETURA`).
+
+    Returns:
+        Lista com os 26 degraus, o patamar intermediário e o guarda-corpo de vidro.
     """
     s_cfg = CONFIG["stairs"]
     mz = CONFIG.get("mezzanine", {})
@@ -119,7 +125,18 @@ def create_monumental_stairs(collection: bpy.types.Collection) -> list:
 
 
 def build_stairs(collections: dict) -> dict:
-    """Ponto de entrada do módulo de escada."""
+    """
+    Ponto de entrada do módulo de escada.
+
+    Args:
+        collections: Registro de collections contendo `"ESCADAS"` ou `"01_ARQUITETURA"`.
+
+    Returns:
+        Dicionário `{"stairs": list_de_objetos}`.
+
+    Raises:
+        ValueError: Se nenhuma collection válida de destino for encontrada.
+    """
     log_section("Criando Escada Monumental")
 
     col_escadas = collections.get("ESCADAS") or collections.get("01_ARQUITETURA")

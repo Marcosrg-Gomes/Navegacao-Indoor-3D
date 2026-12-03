@@ -1,11 +1,15 @@
 """
 architecture/ceiling.py — Criação do teto e claraboia zenital envidraçada (Skylight)
 
-Gera:
-  - Lajes de teto laterais sobre o pavimento superior (Z = 9.2m)
-  - Claraboia central envidraçada longitudinal sobre o átrio
-  - 14 vigas metálicas treliçadas transversais para suporte da claraboia
-  - Forro rebaixado diferenciado sobre as lojas do mezanino
+Papel no pipeline 3D:
+  - Constrói a cobertura principal do edifício na cota `shopping.height` (Z = 9,2 m),
+    deixando um vão longitudinal central de 6,0 m (75% de `corridor.width`) para
+    iluminação zenital através da claraboia.
+  - Adiciona 14 vigas metálicas transversais espaçadas ao longo do comprimento
+    interno para estruturar o vão envidraçado.
+  - Opcionalmente rebaixa o forro sobre as 10 lojas do mezanino (Z = 8,5 m) com
+    grelhas lineares de ar-condicionado; esses objetos recebem marcação de
+    cutaway na exportação GLB para não obstruir a vista superior.
 """
 
 import bpy
@@ -20,6 +24,12 @@ def create_skylight_ceiling(collection: bpy.types.Collection) -> list:
     """
     Cria as lajes do teto no topo do shopping (Z = 9.2m) com abertura central
     (claraboia) e o vidro translúcido com caixilhos metálicos transversais.
+
+    Args:
+        collection: Collection `TETO` onde as peças da cobertura são vinculadas.
+
+    Returns:
+        Lista com as duas lajes laterais, o painel de vidro e as 14 vigas.
     """
     s = CONFIG["shopping"]
     c = CONFIG["corridor"]
@@ -101,7 +111,20 @@ def create_skylight_ceiling(collection: bpy.types.Collection) -> list:
 
 
 def create_store_ceiling_drop(collection: bpy.types.Collection) -> list:
-    """Cria forros rebaixados elegantes sobre as lojas do piso superior com grelhas lineares de ar condicionado."""
+    """
+    Cria forros rebaixados elegantes sobre as lojas do piso superior com grelhas
+    lineares de ar condicionado.
+
+    O forro preenche o espaço entre `floor_z + storefront_height + 0.8` (8,5 m)
+    e o teto principal (`shopping.height = 9.2 m`), respeitando largura e
+    profundidade individuais de cada loja do mezanino.
+
+    Args:
+        collection: Collection `TETO` de destino.
+
+    Returns:
+        Lista de forros e grelhas criados para as lojas do mezanino.
+    """
     s = CONFIG["shopping"]
     st = CONFIG["stores"]
     mz = CONFIG.get("mezzanine", {})
@@ -155,7 +178,18 @@ def create_store_ceiling_drop(collection: bpy.types.Collection) -> list:
 
 
 def build_ceiling(collections: dict) -> dict:
-    """Ponto de entrada do teto com claraboia zenital."""
+    """
+    Ponto de entrada do teto com claraboia zenital.
+
+    Args:
+        collections: Registro de collections do projeto contendo `"TETO"`.
+
+    Returns:
+        Dicionário com as chaves `"skylight"` e `"store_drops"`.
+
+    Raises:
+        ValueError: Se a collection `'TETO'` não existir no registro.
+    """
     log_section("Criando Teto e Claraboia Zenital (2 Pavimentos)")
 
     col_teto = collections.get("TETO")

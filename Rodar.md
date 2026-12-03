@@ -1,5 +1,9 @@
 # Navegação Indoor 3D — execução local
 
+Para a apresentação persistente com MySQL, siga
+[docs/EXECUCAO_FINAL_MYSQL.md](docs/EXECUCAO_FINAL_MYSQL.md). Este documento
+mantém também o roteiro de demonstração isolada em SQLite.
+
 Este guia descreve os comandos existentes no monorepo. O [README](README.md)
 é a referência para arquitetura, validação e publicação do catálogo espacial.
 

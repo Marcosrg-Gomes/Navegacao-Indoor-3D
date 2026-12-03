@@ -1,3 +1,4 @@
+"""Contratos de POIs comerciais, incluindo estado operacional exibido ao visitante."""
 from app.codes import Code, new_code
 from enum import Enum
 from typing import Optional

@@ -1,21 +1,42 @@
+/**
+ * @file src/pages/Login.tsx
+ * @description Tela de autenticação administrativa por chave (`X-API-Key`).
+ *
+ * Responsabilidades:
+ * - Solicita a credencial administrativa e a grava temporariamente em `sessionStorage` via `setApiKey`.
+ * - Valida a chave consultando `GET /api/admin/session`; em caso de erro, limpa a chave (`clearApiKey`)
+ *   e exibe notificação toast com a falha retornada pelo servidor.
+ *
+ * Rotas/Abas: Renderizada em `App.tsx` sempre que não há chave autenticada na sessão.
+ * Chamadas de API:
+ * - `GET /api/admin/session` (via `api("/admin/session")`).
+ */
 import { FormEvent, useState } from "react";
 import { api, setApiKey, clearApiKey } from "../api";
 import { useToast } from "../toast";
 
+/**
+ * Formulário de login administrativo.
+ *
+ * @param props.onOk Callback invocado após validação bem-sucedida da chave em `/admin/session`.
+ */
 export default function Login({ onOk }: { onOk: () => void }) {
   const toast = useToast();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
 
+  /** Submete a chave informada, testa a sessão na API e libera o painel ou limpa a credencial. */
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
+    // Persiste provisoriamente no sessionStorage para que `api()` envie o cabeçalho X-API-Key
     setApiKey(key.trim());
     try {
       await api("/admin/session");
       toast("Acesso liberado", "ok");
       onOk();
     } catch (err) {
+      // Descarta credencial inválida para não manter token rejeitado na sessão
       clearApiKey();
       toast(err instanceof Error ? err.message : "Chave inválida", "erro");
     } finally {

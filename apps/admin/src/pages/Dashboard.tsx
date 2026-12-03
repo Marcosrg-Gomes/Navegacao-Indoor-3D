@@ -1,9 +1,32 @@
+/**
+ * @file src/pages/Dashboard.tsx
+ * @description Página inicial (Dashboard) com resumo quantitativo e status de integridade do grafo.
+ *
+ * Responsabilidades:
+ * - Consulta em paralelo todas as coleções administrativas e o resultado da validação global do grafo.
+ * - Exibe cartões clicáveis com totais de Shoppings, Pisos, Nós, Arestas, Lojas, Categorias e QR Codes.
+ * - Mostra resumo de saúde da malha de navegação com atalho direto para `/validacao` e `/nos`.
+ *
+ * Rotas/Abas: Rota `/` ("Dashboard").
+ * Chamadas de API:
+ * - `GET /api/admin/shoppings`
+ * - `GET /api/admin/floors`
+ * - `GET /api/admin/nodes`
+ * - `GET /api/admin/edges`
+ * - `GET /api/admin/stores`
+ * - `GET /api/admin/categories`
+ * - `GET /api/admin/qr-codes`
+ * - `GET /api/admin/graph/validate`
+ */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../services/api";
 import type { Aresta, Categoria, Loja, No, Piso, QRCode, Shopping, ValidacaoGrafo } from "../types";
 import { Icon, type IconName } from "../components/Icon";
 
+/**
+ * Painel de visão geral da infraestrutura indoor e integridade da malha de rotas.
+ */
 export default function Dashboard() {
   const [stats, setStats] = useState({
     shoppings: 0,
@@ -18,6 +41,7 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Dispara todas as consultas de contagem e validação em paralelo na montagem da tela
     Promise.all([
       api<Shopping[]>("/admin/shoppings"),
       api<Piso[]>("/admin/floors"),
@@ -43,6 +67,7 @@ export default function Dashboard() {
       .catch((e) => setError(e instanceof Error ? e.message : "Falha ao carregar o painel"));
   }, []);
 
+  // Definição dos cartões estatísticos: [rótulo, contagem, ícone, rota de destino]
   const cards = [
     ["Shoppings", stats.shoppings, "mall", "/shoppings"],
     ["Pisos", stats.pisos, "floors", "/pisos"],

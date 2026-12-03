@@ -1,3 +1,22 @@
+/**
+ * @file src/App.tsx
+ * @description Componente raiz do Painel Administrativo: controla autenticação, layout lateral,
+ * roteamento das páginas e pilha global de notificações toast.
+ *
+ * Responsabilidades:
+ * - Verifica na inicialização se há `X-API-Key` salva em `sessionStorage` (`getApiKey()`).
+ * - Renderiza `<Login />` quando não autenticado ou o shell principal com barra lateral e `<Routes />`.
+ * - Mantém a lista de notificações temporárias (`toasts`) removidas automaticamente após 3,5 segundos
+ *   e expõe a função disparadora via `ToastContext.Provider`.
+ *
+ * Rotas/Abas configuradas:
+ * - `/` (`Dashboard`), `/shoppings` (`Shoppings`), `/pisos` (`Floors`), `/nos` (`Nodes`),
+ *   `/editor` (redireciona para `/nos`), `/arestas` (`Edges`), `/lojas` (`Stores`),
+ *   `/categorias` (`Categories`), `/qr` (`QRCodes`), `/validacao` (`Validation`),
+ *   `/cena-3d` (`SceneValidation`), `/auditoria` (`Audit`), `*` (redireciona para `/`).
+ *
+ * Chamadas de API: Nenhuma diretamente (delegadas às páginas e a `<Login />`).
+ */
 import { useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { clearApiKey, getApiKey } from "./services/api";
@@ -16,6 +35,7 @@ import SceneValidation from "./pages/SceneValidation";
 import Audit from "./pages/Audit";
 import { Icon, type IconName } from "./components/Icon";
 
+/** Itens do menu lateral: tupla `[rota, rótulo, ícone]`. */
 const links: readonly (readonly [string, string, IconName])[] = [
   ["/", "Dashboard", "dashboard"],
   ["/shoppings", "Shoppings", "mall"],
@@ -30,16 +50,23 @@ const links: readonly (readonly [string, string, IconName])[] = [
   ["/auditoria", "Histórico e falhas", "history"],
 ];
 
+/**
+ * Componente raiz do painel administrativo.
+ * Alterna entre a tela de login e o layout autenticado, mantendo o provedor global de toasts.
+ */
 export default function App() {
+  // Inicializa estado de autenticação verificando se já existe chave na sessão atual
   const [authed, setAuthed] = useState(() => Boolean(getApiKey()));
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: ToastKind }[]>([]);
 
+  /** Enfileira um toast e agenda sua remoção automática após 3,5 segundos. */
   const toast: ToastFn = (msg, kind = "info") => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, msg, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   };
 
+  // Memoiza a estrutura do shell para evitar recriar rotas/sidebar a cada toast exibido
   const shell = useMemo(
     () => (
       <div className="app">
@@ -63,6 +90,7 @@ export default function App() {
             <button
               className="logout"
               onClick={() => {
+                // Limpa a chave de sessionStorage e retorna imediatamente para a tela de login
                 clearApiKey();
                 setAuthed(false);
               }}
@@ -77,6 +105,7 @@ export default function App() {
             <Route path="/shoppings" element={<Shoppings />} />
             <Route path="/pisos" element={<Floors />} />
             <Route path="/nos" element={<Nodes />} />
+            {/* Mantém redirecionamento legado de /editor para o editor de nós */}
             <Route path="/editor" element={<Navigate to="/nos" replace />} />
             <Route path="/arestas" element={<Edges />} />
             <Route path="/lojas" element={<Stores />} />
@@ -96,6 +125,7 @@ export default function App() {
   return (
     <ToastContext.Provider value={toast}>
       {authed ? shell : <Login onOk={() => setAuthed(true)} />}
+      {/* Região acessível para anúncios de status e alertas temporários */}
       <div className="toasts no-print" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} role={t.kind === "erro" ? "alert" : undefined}>

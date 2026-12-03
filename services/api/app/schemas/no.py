@@ -1,3 +1,4 @@
+"""Contratos dos vértices que definem a topologia e as coordenadas do shopping."""
 from app.codes import Code, new_code
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional

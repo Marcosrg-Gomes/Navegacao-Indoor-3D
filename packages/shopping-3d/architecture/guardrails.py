@@ -1,10 +1,13 @@
 """
 architecture/guardrails.py — Criação do guarda-corpo panorâmico de vidro do mezanino
 
-Gera:
-  - Painéis de vidro de segurança laminado (H=1.1m, T=0.04m, MAT_Vidro) contornando o vão central
-  - Corrimão metálico contínuo escovado no topo (MAT_Metal)
-  - Montantes metálicos de fixação a cada intervalo regular
+Papel no pipeline 3D e navegação:
+  - Contorna o vão central do átrio em Z = 4,7 m com painéis de vidro laminado
+    (H = 1,1 m, espessura = 0,04 m), corrimão metálico superior e postes a cada
+    intervalo máximo de 3,0 m.
+  - Interrompe os trechos no desembarque das escadas rolantes (`bridge_start_y`)
+    e no acesso ao elevador panorâmico (`bridge_end_y`) para preservar as
+    passagens reais usadas pelo grafo de navegação.
 """
 
 import bpy
@@ -118,6 +121,16 @@ def create_guardrail_section(
 def build_guardrails(collections: dict) -> dict:
     """
     Cria todos os guarda-corpos do vão central do mezanino (átrio).
+
+    Divide o contorno em trechos longitudinais (Sul e Norte do desembarque) e
+    travessas transversais (Frente, Fundo e fechamentos laterais da ponte),
+    mantendo aberturas livres exatamente onde a circulação vertical desemboca.
+
+    Args:
+        collections: Registro de collections do projeto.
+
+    Returns:
+        Dicionário `{"guardrails": list_de_objetos}`.
     """
     log_section("Criando Guarda-Corpos Panorâmicos de Vidro")
 

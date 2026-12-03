@@ -1,11 +1,31 @@
+/**
+ * @file src/pages/Shoppings.tsx
+ * @description Página CRUD para gerenciamento dos centros comerciais (Shoppings).
+ *
+ * Responsabilidades:
+ * - Lista todos os shoppings cadastrados com status ativo/inativo.
+ * - Permite criar, editar (incluindo código estável, coordenadas geográficas e status ativo) e
+ *   inativar/excluir shoppings mediante confirmação.
+ *
+ * Rotas/Abas: Rota `/shoppings` ("Shoppings").
+ * Chamadas de API:
+ * - `GET /api/admin/shoppings`
+ * - `POST /api/admin/shoppings`
+ * - `PUT /api/admin/shoppings/{id}`
+ * - `DELETE /api/admin/shoppings/{id}`
+ */
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useToast } from "../toast";
 import type { Shopping } from "../types";
 import { Field, FormActions, Modal, confirmDelete, useBusySubmit } from "../ui";
 
+/** Estado inicial limpo do formulário de criação/edição de shopping. */
 const empty = { codigo: "", nome: "", endereco: "", latitude: "", longitude: "", ativo: true };
 
+/**
+ * Tela de listagem e manutenção cadastral de shoppings.
+ */
 export default function Shoppings() {
   const toast = useToast();
   const { busy, run } = useBusySubmit();
@@ -14,6 +34,7 @@ export default function Shoppings() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(empty);
 
+  /** Recarrega a lista completa de shoppings da API administrativa. */
   async function load() {
     setItens(await api<Shopping[]>("/admin/shoppings"));
   }
@@ -22,12 +43,14 @@ export default function Shoppings() {
     load().catch((e) => toast(e.message, "erro"));
   }, []);
 
+  /** Abre o modal em modo de criação com os campos resetados. */
   function startCreate() {
     setEdit(null);
     setForm(empty);
     setOpen(true);
   }
 
+  /** Preenche o formulário com os dados do shopping selecionado e abre o modal de edição. */
   function startEdit(item: Shopping) {
     setEdit(item);
     setForm({
@@ -99,6 +122,7 @@ export default function Shoppings() {
           <form
             onSubmit={(e) =>
               run(e, async () => {
+                // Converte strings vazias em undefined/null conforme esperado pelo schema Pydantic
                 const payload = {
                   codigo: form.codigo.trim() || undefined, nome: form.nome,
                   endereco: form.endereco || null,

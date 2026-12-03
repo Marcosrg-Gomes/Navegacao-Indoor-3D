@@ -1,7 +1,13 @@
+"""Contratos Pydantic da requisição e resposta do cálculo de rota.
+
+Separar estes modelos do motor torna explícito que o cliente envia intenção e o
+servidor devolve caminho e instruções calculados no grafo vigente.
+"""
 from pydantic import BaseModel, Field, model_validator
 from typing import List, Optional
 
 class RotaRequest(BaseModel):
+    """Entrada de rota com origem, destino e preferência opcional de acessibilidade."""
     origem_no_id: int = Field(gt=0)
     destino_no_id: int = Field(gt=0)
     acessivel: bool = False
@@ -9,11 +15,13 @@ class RotaRequest(BaseModel):
 
     @model_validator(mode='after')
     def validar_origem_destino(self) -> 'RotaRequest':
+        """Impede rota degenerada antes de o motor consultar o grafo."""
         if self.origem_no_id == self.destino_no_id:
             raise ValueError("O nó de origem não pode ser igual ao nó de destino.")
         return self
 
 class NoRota(BaseModel):
+    """Nó serializado no percurso, com coordenada suficiente para desenhá-lo."""
     id: int
     coord_x: float
     coord_y: float
@@ -22,10 +30,12 @@ class NoRota(BaseModel):
     piso_id: int
 
 class InstrucaoRota(BaseModel):
+    """Forma simples de instrução textual associável a um nó."""
     texto: str
     no_id: Optional[int] = None
 
 class EtapaRota(BaseModel):
+    """Trecho semântico para o guia de navegação e para leitores de tela."""
     texto: str
     tipo: str
     no_origem_id: int
@@ -39,12 +49,14 @@ class EtapaRota(BaseModel):
     referencia_no_id: Optional[int] = None
 
 class ResumoRota(BaseModel):
+    """Indicadores agregados para apresentação, não substitutos das etapas."""
     metros_corredor: float
     elevadores: int
     escadas: int
     minutos_estimados: int
 
 class RotaResponse(BaseModel):
+    """Resposta de sucesso do motor, identificada também pela revisão da navegação."""
     sucesso: bool
     nos: List[NoRota]
     distancia_total_metros: float
@@ -54,5 +66,6 @@ class RotaResponse(BaseModel):
     revisao: str
 
 class RotaErro(BaseModel):
+    """Formato previsível de erro de domínio quando não há rota possível."""
     sucesso: bool = False
     mensagem: str

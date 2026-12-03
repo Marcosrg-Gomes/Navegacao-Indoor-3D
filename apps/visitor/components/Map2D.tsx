@@ -1,3 +1,15 @@
+/**
+ * @file Map2D.tsx
+ * @description Viewport interativo 2D da planta baixa SVG, compartilhado entre Web e Native.
+ *
+ * Responsabilidades:
+ * - Gerencia o estado visual local de câmera (`zoom`, `x`, `y`, `rotation` em 0° ou 180°) via `mapViewport.ts`,
+ *   sem alterar coordenadas físicas nem recalcular rotas da API.
+ * - Orquestra gestos (`MapGestureSurface`), barra de ferramentas (`MapToolbar`), controles compactos
+ *   (`MapControls`, `FollowRouteButton`), barra de escala em metros, legenda (`MapLegend`) e bússola (`CompassBadge`).
+ * - Aplica orientação automática (0°/180° estilo Waze) derivada do segmento ativo da rota no piso,
+ *   permitindo leitura "de baixo para cima" durante o deslocamento ou visão geral.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/AppText";
@@ -35,6 +47,8 @@ const NORTH_UP: MapOrientation = 0;
  * Casca interativa da planta SVG. Zoom, deslocamento e acompanhamento são
  * estado visual local: nenhum gesto altera coordenadas físicas ou recalcula a
  * rota. A orientação vem da rota da API e é compartilhada com a cena 3D.
+ *
+ * @param props Dimensões do viewport, dados do piso/grafo, rota ativa, posição estimada e callbacks de interação.
  */
 export function Map2D({ width, height, floor, graph, routeNodes, origin, position, following, onExplore, compact, controlsTop, destination, highlight, pins, onNodePress, onLocate, locateRequest }: {
   width: number; height: number; floor: Piso; graph: GraphResponse; routeNodes: NoRota[];
@@ -42,6 +56,7 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
   highlight?: number; pins?: number[];
   position?: PositionEstimate | null; following?: boolean; onExplore?: () => void; compact?: boolean; controlsTop?: number;
 }) {
+  // Calcula a caixa útil da planta preservando a proporção física (largura x altura em metros) do piso.
   const bounds = useMemo(() => {
     const ratio = (floor.altura_metros || 60) / (floor.largura_metros || 100);
     const mapWidth = Math.min(width - 48, (height - 60) / ratio);
@@ -64,12 +79,14 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
     () => routeOrientationFor(floor.id, position, routeNodes, NORTH_UP),
     [floor.id, position, routeNodes],
   );
+  // Próximo vértice à frente na simulação para antecipar curvas no enquadramento `followPosition`.
   const nextTurn = position?.source === "simulation" ? (() => {
     const index = routeNodes.findIndex((node) => node.id === position.toNodeId && node.piso_id === floor.id);
     const next = routeNodes[index + 1]?.piso_id === floor.id ? routeNodes[index + 1] : routeNodes[index];
     return next ? { x: next.coord_x, y: next.coord_y } : undefined;
   })() : undefined;
   const explore = () => { explored.current = true; if (following === undefined) setLocalFollowing(false); onExplore?.(); };
+  // Evita disparar `onNodePress` logo após o término de um arrasto de pan.
   const ignoreClickUntil = useRef(0);
   useEffect(() => { setView((v) => clampView(v, bounds)); }, [bounds]);
   // Garante que a planta esteja invertida sempre que a rota apontar para baixo,
@@ -83,16 +100,19 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
       return focus ? centerOnPosition(next, focus, bounds) : next;
     });
   }, [routeOrientation, position?.x, position?.y, position?.floorId, floor.id, origin?.id, bounds]);
+  // Ao trocar de piso ou iniciar sem rota em modo compacto, aproxima da âncora local (posição/origem/entrada).
   useEffect(() => {
     if (viewedFloor.current !== floor.id) { viewedFloor.current = floor.id; explored.current = false; followedSimulation.current = false; }
     if (compact && !explored.current && !routeNodes.some((node) => node.piso_id === floor.id) && !isFollowing)
       setView(nearbyView(bounds, anchor, routeOrientation));
   }, [compact, floor.id, bounds, anchor?.x, anchor?.y, routeNodes.length, isFollowing, routeOrientation]);
+  // Enquadra toda a rota do piso quando existe caminho ativo e o usuário não está explorando livremente.
   useEffect(() => {
     if (compact && !explored.current && !isFollowing && routeNodes.some((node) => node.piso_id === floor.id)) {
       setView(framePoints(routeNodes.filter((node) => node.piso_id === floor.id), bounds, routeOrientation));
     }
   }, [compact, routeNodes, floor.id, bounds, isFollowing, routeOrientation]);
+  // Ao entrar no modo simulação acompanhado, limita o zoom inicial para manter contexto visual do corredor.
   useEffect(() => {
     if (compact && isFollowing && position?.floorId === floor.id && !followedSimulation.current) {
       followedSimulation.current = true;
@@ -101,6 +121,7 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
     }
     if (position?.source !== "simulation") followedSimulation.current = false;
   }, [compact, isFollowing, position?.source, position?.floorId, floor.id, bounds, nextTurn?.x, nextTurn?.y]);
+  // Responde ao botão "Minha posição" (incremento de `locateRequest`) recentralizando no usuário ou origem.
   useEffect(() => {
     if (locateRequest && position?.floorId === floor.id) {
       if (following === undefined) setLocalFollowing(true);
@@ -109,6 +130,7 @@ export function Map2D({ width, height, floor, graph, routeNodes, origin, positio
         : compact ? nearbyView(bounds, position, current.rotation) : centerOnPosition({ ...current, zoom: Math.max(current.zoom, 2.5), rotation: current.rotation }, position, bounds));
     } else if (locateRequest && origin?.piso_id === floor.id) setView((current) => compact ? nearbyView(bounds, { x: origin.coord_x, y: origin.coord_y }, current.rotation) : centerOnPosition({ ...current, zoom: Math.max(current.zoom, 2.5), rotation: current.rotation }, { x: origin.coord_x, y: origin.coord_y }, bounds));
   }, [locateRequest, floor.id]);
+  // Atualiza continuamente o centro do mapa quando o modo `following` está ativo.
   useEffect(() => {
     if (isFollowing && position?.floorId === floor.id) setView((current) => position.source === "simulation"
       ? followPosition({ ...current, rotation: current.rotation }, position, bounds, nextTurn) : centerOnPosition({ ...current, rotation: current.rotation }, position, bounds));

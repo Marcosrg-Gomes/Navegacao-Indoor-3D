@@ -1,3 +1,4 @@
+"""Contratos do QR Code: token estável associado a um nó de navegação."""
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Optional, Any
 from datetime import datetime
