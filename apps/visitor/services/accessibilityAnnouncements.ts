@@ -6,8 +6,10 @@
  *
  * As mensagens seguem o padrão: contexto + quantidade + destino/unidade, em
  * português do Brasil, curtas o suficiente para não interromper a navegação.
+ * Módulo isolado sem imports de `react-native` para ser testado via `node services/accessibility.unit.test.mjs`.
  */
 
+/** Chaves suportadas para deduplicação de anúncios por categoria de evento. */
 export type AnnouncementKey =
   | "route"
   | "arrival"
@@ -67,6 +69,10 @@ export function instructionAnnouncement(instruction: string): string {
 export class AnnouncementTracker {
   private prev = new Map<AnnouncementKey, string | null>();
 
+  /**
+   * Indica se `key` mudou para um novo valor não nulo em relação ao último anúncio.
+   * Quando `value` é `null`, limpa o estado anterior da chave para permitir novo anúncio futuro.
+   */
   shouldAnnounce(key: AnnouncementKey, value: string | number | null): boolean {
     const normalized = value === null ? null : String(value);
     const previous = this.prev.get(key) ?? null;
@@ -76,6 +82,7 @@ export class AnnouncementTracker {
     return changed;
   }
 
+  /** Reinicia o histórico de deduplicação para todas as chaves. */
   reset(): void {
     this.prev.clear();
   }

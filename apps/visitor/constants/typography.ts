@@ -1,3 +1,9 @@
+/**
+ * Sistema tipográfico do aplicativo do visitante (`apps/visitor`).
+ *
+ * Resolve diferenças entre Web e Native (Android/iOS) na escolha de pesos da
+ * fonte IBM Plex Sans e exporta a escala `type` usada por `AppText` e telas.
+ */
 import { Platform, StyleSheet, type StyleProp, type TextStyle } from "react-native";
 import { plexFamilies, plexWeight } from "./fontWeights";
 
@@ -29,6 +35,9 @@ const isPlex = (family?: string) => !family || family === fontStack || family.st
 /**
  * Aplica a família Plex correta no Android/iOS. Fontes monoespaçadas e outras
  * famílias explícitas são preservadas. No web o estilo não é alterado.
+ *
+ * @param style - Estilo de texto original passado para `Text` ou `TextInput`.
+ * @returns Estilo adaptado para renderização nativa sem negrito sintético.
  */
 export function nativeFontStyle<T extends StyleProp<TextStyle>>(style: T): T | TextStyle {
   if (Platform.OS === "web") return style;

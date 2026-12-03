@@ -1,9 +1,27 @@
+/**
+ * @file src/pages/Categories.tsx
+ * @description Página CRUD para gerenciamento das categorias de lojas/POIs.
+ *
+ * Responsabilidades:
+ * - Lista categorias existentes com ID, nome e slug do ícone.
+ * - Permite criar, editar e excluir categorias via modal com confirmação prévia.
+ *
+ * Rotas/Abas: Rota `/categorias` ("Categorias").
+ * Chamadas de API:
+ * - `GET /api/admin/categories`
+ * - `POST /api/admin/categories`
+ * - `PUT /api/admin/categories/{id}`
+ * - `DELETE /api/admin/categories/{id}`
+ */
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useToast } from "../toast";
 import type { Categoria } from "../types";
 import { Field, FormActions, Modal, confirmDelete, useBusySubmit } from "../ui";
 
+/**
+ * Tela de manutenção de categorias usadas para agrupar lojas no aplicativo do visitante.
+ */
 export default function Categories() {
   const toast = useToast();
   const { busy, run } = useBusySubmit();
@@ -13,6 +31,7 @@ export default function Categories() {
   const [nome, setNome] = useState("");
   const [icone, setIcone] = useState("");
 
+  /** Busca todas as categorias cadastradas na API. */
   async function load() {
     setItens(await api<Categoria[]>("/admin/categories"));
   }
@@ -93,6 +112,7 @@ export default function Categories() {
           <form
             onSubmit={(e) =>
               run(e, async () => {
+                // Envia `null` quando o slug de ícone estiver vazio
                 const payload = { nome, icone: icone || null };
                 try {
                   if (edit) await api(`/admin/categories/${edit.id}`, { method: "PUT", body: JSON.stringify(payload) });

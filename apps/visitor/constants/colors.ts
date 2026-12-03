@@ -1,10 +1,11 @@
 /**
  * Paleta de cores - Navegação Indoor 3D
- * Identidade visual profissional, moderna e consistente.
- * 
+ * Identidade visual profissional, moderna e consistente, compartilhada entre
+ * telas nativas (Android/iOS), versão web e renderização de mapas 2D/3D.
+ *
  * Cores baseadas em tons de verde escuro (sobreposição ao mapa),
  * laranja dourado (destaques e ações principais), e tons neutros
- * suaves para superfícies e textos.
+ * suaves para superfícies e textos, preservando contraste WCAG nas rotas e badges.
  */
 export const colors = {
   // Cores primárias

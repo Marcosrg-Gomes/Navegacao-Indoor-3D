@@ -1,12 +1,15 @@
 """
 architecture/floor.py — Criação dos pisos e laje do mezanino
 
-Gera:
-  - Piso principal térreo (MAT_Piso_Shopping)
-  - Laje estrutural do mezanino em "U" (Z=4.2m, espessura 0.5m, MAT_Laje_Mezanino)
-  - Piso caminhável das passarelas do mezanino (Z=4.7m, MAT_Piso_Mezanino)
-  - Piso da praça de alimentação no mezanino (Z=4.7m, MAT_Piso_Praca)
-  - Pisos individuais das lojas (térreo e mezanino)
+Papel no pipeline 3D e navegação:
+  - Constrói toda a superfície caminhável validada por ray-casting em
+    `scripts/validate_navigation_geometry.py`:
+      * Piso principal do Térreo (`Z = 0,0 m`, abaixo de -0,2 m até 0,0 m).
+      * Laje estrutural do Mezanino em "U" (`Z = 4,2 m` a `4,7 m`), passarelas
+        laterais e ponte central de desembarque entre escada rolante e elevador.
+      * Piso da praça de alimentação no Mezanino (`Z = 4,702 m`).
+      * Pisos individuais por segmento para cada uma das 22 lojas.
+      * Faixas discretas de orientação visual nas bordas da circulação.
 """
 
 import bpy
@@ -18,7 +21,18 @@ from materials import MatNames
 
 
 def create_main_floor(collection: bpy.types.Collection) -> bpy.types.Object:
-    """Cria o piso principal cobrindo toda a área interna do shopping no térreo."""
+    """
+    Cria o piso principal cobrindo toda a área interna do shopping no térreo.
+
+    A face superior fica exatamente em Z = 0,0 m (`location.z = -floor_thickness`
+    com `base_at_zero=True`), cobrindo 29,4 m × 59,4 m dentro das paredes externas.
+
+    Args:
+        collection: Collection `PISOS`.
+
+    Returns:
+        Objeto Blender `ARQ_PISO_Principal`.
+    """
     s = CONFIG["shopping"]
 
     floor_width = s["width"] - 2 * s["wall_thickness"]
@@ -42,7 +56,19 @@ def create_main_floor(collection: bpy.types.Collection) -> bpy.types.Object:
 
 
 def create_wayfinding_edges(collection: bpy.types.Collection) -> list:
-    """Faixas discretas nas bordas da circulação, sem alterar a área caminhável."""
+    """
+    Faixas discretas nas bordas da circulação, sem alterar a área caminhável.
+
+    Posiciona quatro guias longitudinais de 10 cm de largura (`MAT_Faixa_Orientacao`)
+    junto às laterais dos corredores do Térreo (Z = 0,012 m) e do Mezanino
+    (Z = `floor_z + 0,013 m`).
+
+    Args:
+        collection: Collection `PISOS`.
+
+    Returns:
+        Lista com os 4 objetos `ARQ_ORIENTACAO_*`.
+    """
     s = CONFIG["shopping"]
     length = s["length"] - 2 * s["wall_thickness"] - 2.0
     corridor_edge = CONFIG["corridor"]["width"] / 2 - 0.45
@@ -67,6 +93,17 @@ def create_mezzanine_slab(collection: bpy.types.Collection) -> list:
     Cria a laje estrutural do mezanino em formato perimetral ("U" com galerias).
     Mantém o vão central do átrio de 5.0m aberto para o pé-direito duplo.
     Laje inicia em Z = mezzanine.height (4.2m) com espessura de 0.5m até Z = 4.7m.
+
+    Além das asas Oeste/Leste e das pontes frontal (Sul) e traseira (Norte),
+    cria a ponte central de desembarque (`ARQ_LAJE_Mezanino_Desembarque`) entre
+    o topo das escadas rolantes e o saguão do elevador, garantindo piso contínuo
+    para a aresta de navegação do mezanino.
+
+    Args:
+        collection: Collection `MEZANINO` (ou `PISOS` como fallback).
+
+    Returns:
+        Lista de lajes e pisos das passarelas criados no mezanino.
     """
     s = CONFIG["shopping"]
     mz = CONFIG.get("mezzanine", {})
@@ -218,6 +255,12 @@ def create_store_floors(
     """
     Cria pisos individuais para cada loja, 2 mm acima da cota base do pavimento,
     com materiais e paginações específicas por segmento de loja.
+
+    Args:
+        collection: Collection `PISOS` onde os pisos `LOJA_<código>_Piso` são vinculados.
+
+    Returns:
+        Lista com os 22 objetos de piso interno das lojas.
     """
     floors = []
     for code, pos in DERIVED["store_positions"].items():

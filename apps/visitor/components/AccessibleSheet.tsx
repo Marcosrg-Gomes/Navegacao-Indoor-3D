@@ -1,13 +1,39 @@
+/**
+ * @file AccessibleSheet.tsx
+ * @description Bottom sheet modal acessível (foco gerenciado, trap de Tab, fechamento por Escape e portal DOM).
+ *
+ * Comportamento por plataforma:
+ * - **Web**: renderiza elementos HTML semânticos (`role="dialog"`, `aria-modal="true"`), aplica
+ *   *focus trap* com `Tab`/`Shift+Tab`, fecha com `Escape`, restaura o foco ao elemento acionador
+ *   e injeta o modal via `ReactDOM.createPortal` diretamente em `document.body` para escapar de
+ *   *stacking contexts* (ex.: barra de abas).
+ * - **Native**: retorna a árvore de elementos diretamente sem `createPortal` (nota: este componente
+ *   é usado principalmente no fluxo Web/compartilhado onde `sheetPortal` decide a estratégia de portal).
+ *
+ * Relação com acessibilidade: segue diretrizes WAI-ARIA para diálogos modais, garantindo leitura
+ * do título por `aria-labelledby` e devolução segura do foco ao fechar.
+ */
 import { useEffect, useRef, type ReactNode } from "react";
 import { AccessibilityInfo, findNodeHandle, Platform, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/constants/colors";
 import { WayfindingIcon } from "./WayfindingIcon";
 
+/**
+ * Painel modal deslizante inferior (bottom sheet) com suporte completo a navegação por teclado e leitores de tela.
+ *
+ * @param props Propriedades de controle de visibilidade, título, conteúdo e rodapé opcional.
+ * @param props.visible Controla se o modal está aberto e visível.
+ * @param props.title Título exibido no cabeçalho e referenciado via `aria-labelledby`.
+ * @param props.onClose Callback disparado ao clicar no backdrop, no botão fechar ou pressionar `Escape`.
+ * @param props.children Conteúdo rolável principal do sheet.
+ * @param props.footer Rodapé fixo opcional (ex.: botões de ação ou confirmação).
+ */
 export function AccessibleSheet({ visible, title, onClose, children, footer }: {
   visible: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
+  // Mantém a referência mais atual de `onClose` sem recriar os listeners de teclado a cada renderização.
   const close = useRef(onClose); close.current = onClose;
   const previousFocus = useRef<HTMLElement | null>(null);
 
@@ -26,6 +52,7 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
     };
   }, []);
 
+  // Gerencia foco inicial, aprisionamento de Tab (focus trap), Escape e restauração de foco na Web.
   useEffect(() => {
     if (!visible || Platform.OS !== "web") return;
 
@@ -47,6 +74,7 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
       if (event.key !== "Tab") return;
       const element = panel.current;
       if (!element) { event.preventDefault(); return; }
+      // Filtra apenas controles visíveis e habilitados dentro do painel para manter o foco preso ao diálogo.
       const focusable = Array.from(element.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex="0"]') || [])
         .filter((item) => item.getAttribute("aria-disabled") !== "true" && !item.hasAttribute("disabled") && item.getClientRects().length > 0);
       const first = focusable[0], last = focusable.at(-1);
@@ -58,6 +86,7 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
 
     return () => {
       document.removeEventListener("keydown", keydown, true);
+      // Tenta localizar o elemento de origem mesmo que o DOM tenha sofrido re-renderizações assíncronas.
       const previous =
         previousFocus.current?.isConnected
           ? previousFocus.current
@@ -68,6 +97,7 @@ export function AccessibleSheet({ visible, title, onClose, children, footer }: {
           || document.querySelector('[id="filtro-ordenar-btn"]');
       const restore = () => { if (previous?.focus) previous.focus(); };
       restore();
+      // Reforça a restauração em múltiplos ticks para contornar atrasos de foco em navegadores WebKit/mobile.
       setTimeout(restore, 50);
       setTimeout(restore, 150);
       setTimeout(restore, 300);

@@ -1,3 +1,15 @@
+"""Ponto de entrada ASGI da aplicação FastAPI de Navegação Indoor.
+
+Responsabilidades arquiteturais:
+- Inicializar o ciclo de vida (`lifespan`) garantindo criação de tabelas e migrações
+  idempotentes antes de aceitar requisições.
+- Configurar CORS para clientes externos (apps visitante e admin via `X-API-Key`),
+  expondo o cabeçalho `X-Error-Code` usado no tratamento semântico de falhas de rota.
+- Registrar os roteadores HTTP públicos (`/api`) e administrativos (`/api/admin`), além
+  do handler global de `IntegrityError` (HTTP 409).
+- Servir ativos estáticos (`/static`, incluindo plantas baixas e modelos 3D `.glb`) e
+  os bundles SPA compilados (`/admin` e `/`), mantendo prioridade das rotas de API.
+"""
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +31,9 @@ async def lifespan(app: FastAPI):
     `create_all` cobre instalações novas; `upgrade_schema` preserva registros de
     instalações existentes com ajustes compatíveis. A ordem evita que uma
     migração dependa de tabela ainda inexistente.
+
+    Parâmetros:
+        app (FastAPI): Instância da aplicação ASGI em inicialização.
     """
     # Cria todas as tabelas na inicialização
     Base.metadata.create_all(bind=engine)
@@ -55,6 +70,15 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 @app.exception_handler(IntegrityError)
 async def integrity_error_handler(request, exc):
+    """Converte violações de integridade do banco (UNIQUE/FK/CHECK) em HTTP 409 legível.
+
+    Parâmetros:
+        request (Request): Requisição HTTP que originou o erro.
+        exc (IntegrityError): Exceção SQLAlchemy capturada no commit/flush.
+
+    Retorno:
+        JSONResponse: Status 409 Conflict com mensagem amigável ao usuário/operador.
+    """
     return JSONResponse(status_code=409, content={"detail": "Código ou vínculo já utilizado. Revise o cadastro."})
 
 # Montagem de arquivos estáticos (plantas baixas e painel admin)
@@ -77,6 +101,7 @@ os.makedirs(admin_dist, exist_ok=True)
 
 @app.get("/admin", include_in_schema=False)
 def admin_entry():
+    """Redireciona `/admin` (sem barra final) para `/admin/` (307) para resolver assets relativos da SPA."""
     return RedirectResponse("/admin/", status_code=307)
 
 
@@ -87,6 +112,9 @@ app.mount("/admin", SPAStaticFiles(directory=admin_dist, html=True), name="admin
 def health_check():
     """
     Root endpoint para checagem de saúde da API.
+
+    Retorno:
+        dict: `{"status": "ok", "versao": settings.APP_VERSION}` (HTTP 200).
     """
     return {"status": "ok", "versao": settings.APP_VERSION}
 
@@ -97,5 +125,6 @@ if os.path.isfile(os.path.join(visitor_dist, "index.html")):
     # fallback da SPA do visitante para que chamadas da API nunca virem HTML.
     app.mount("/", SPAStaticFiles(directory=visitor_dist, html=True), name="visitor")
 else:
+    # Quando o build estático do visitante não existe (ex.: modo API-only), expõe o health check em `/`.
     app.add_api_route("/", health_check, methods=["GET"])
 

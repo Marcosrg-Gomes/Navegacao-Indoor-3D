@@ -1,3 +1,11 @@
+/**
+ * @file DesignSystem.tsx
+ * @description Biblioteca de componentes primitivos de UI compartilhada (Web e Native) do Design System *Architectural Wayfinding*.
+ *
+ * Fornece botões, campo de busca, cartões, chips de filtro, seções, textos, estados vazio/carregamento/erro
+ * e interruptores com papéis semânticos (`accessibilityRole`, `accessibilityState`, `accessibilityLiveRegion`),
+ * garantindo área mínima de toque (44-52px) e contraste WCAG AA em todas as telas do visitante.
+ */
 import React from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Text, TextInput } from "@/components/AppText";
@@ -11,8 +19,10 @@ import { colors } from "@/constants/colors";
  * e contraste WCAG AA.
  */
 
+/** Variantes visuais suportadas pelo botão padrão do sistema. */
 export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 
+/** Props do componente `DsButton`, preservando atributos de toque do React Native sem conflitar com o estado acessível gerenciado internamente. */
 export interface DsButtonProps extends Omit<React.ComponentProps<typeof TouchableOpacity>, "style" | "accessibilityState"> {
   variant?: ButtonVariant;
   disabled?: boolean;
@@ -98,6 +108,7 @@ export interface DsSearchProps {
   accessibilityLabel?: string;
 }
 
+/** Input de busca textual acessível com botão opcional para limpar o termo digitado. */
 export function DsSearch({
   value,
   onChangeText,
@@ -141,6 +152,7 @@ export interface DsCardProps {
   style?: any;
 }
 
+/** Container de cartão com fundo branco/superfície e sombra opcional. */
 export function DsCard({ children, padding = 16, elevated = false, style }: DsCardProps) {
   return (
     <View
@@ -165,6 +177,7 @@ export interface DsChipProps {
   style?: any;
 }
 
+/** Botão em formato pílula para filtros rápidos e seleção de categorias. */
 export function DsChip({ selected = false, disabled = false, onPress, children, style }: DsChipProps) {
   return (
     <TouchableOpacity
@@ -188,6 +201,7 @@ export interface DsSectionProps {
   style?: any;
 }
 
+/** Bloco estrutural que agrupa título em destaque e conteúdo relacionado. */
 export function DsSection({ title, children, style }: DsSectionProps) {
   return (
     <View style={[styles.section, style]}>
@@ -216,6 +230,7 @@ export interface DsEmptyStateProps {
   onAction?: () => void;
 }
 
+/** Exibição padronizada para listas sem resultados ou filtros sem correspondência. */
 export function DsEmptyState({
   icon,
   title,
@@ -253,6 +268,7 @@ export interface DsErrorProps {
   onRetry?: () => void;
 }
 
+/** Cartão de alerta para falhas de carregamento com ação opcional de nova tentativa. */
 export function DsError({ message, onRetry }: DsErrorProps) {
   return (
     <View style={styles.errorContainer} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -274,6 +290,7 @@ export interface DsToggleProps {
   onPress: () => void;
 }
 
+/** Interruptor booleano acessível (`role="switch"`) para preferências como rota acessível. */
 export function DsToggle({ checked, disabled = false, label, onPress }: DsToggleProps) {
   return (
     <TouchableOpacity

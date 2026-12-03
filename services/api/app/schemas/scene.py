@@ -1,7 +1,9 @@
+"""Modelos públicos do catálogo espacial publicado para a visualização 3D."""
 from pydantic import BaseModel, Field
 
 
 class SceneFloor(BaseModel):
+    """Metadados de um piso e dos ativos visuais associados a ele."""
     piso_id: int
     codigo: str
     origin: list[float] = Field(min_length=3, max_length=3)
@@ -10,6 +12,7 @@ class SceneFloor(BaseModel):
 
 
 class ScenePoi(BaseModel):
+    """Vínculo entre um POI do domínio e sua representação espacial na cena."""
     loja_id: int
     codigo: str
     object_prefix: str
@@ -17,6 +20,7 @@ class ScenePoi(BaseModel):
 
 
 class SceneAnchor(BaseModel):
+    """Âncora que permite alinhar um nó do grafo e um elemento da cena."""
     node_id: int
     codigo: str
     piso_id: int
@@ -27,6 +31,7 @@ class SceneAnchor(BaseModel):
 
 
 class SceneResponse(BaseModel):
+    """Catálogo de cena entregue ao cliente depois de validado no servidor."""
     shopping_id: int
     scene_version: str
     release: int

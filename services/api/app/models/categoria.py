@@ -1,5 +1,12 @@
 """
-Modelo SQLAlchemy para Categoria.
+Modelo SQLAlchemy para `Categoria` (tabela `categorias`).
+
+Responsabilidades arquiteturais:
+- Classificar as entidades `Loja` (POIs) por segmento (ex.: Alimentação, Moda, Serviços),
+  permitindo filtros e busca textual combinada (`Loja.nome` ou `Categoria.nome`) em
+  `/api/pois` (RF05).
+- Impedir exclusão administrativa enquanto houver lojas vinculadas (regra aplicada em
+  `routers/admin.py`).
 """
 from typing import List, Optional
 from datetime import datetime
@@ -13,6 +20,12 @@ from app.database import Base
 class Categoria(Base):
     """
     Entidade que representa uma Categoria de Loja.
+
+    Atributos:
+    - `id` (int, PK): Identificador único.
+    - `nome` (str, único): Nome da categoria (máximo 100 caracteres).
+    - `icone` (str | None): Identificador opcional de ícone para UI.
+    - `lojas` (list[Loja]): Lista de POIs classificados nesta categoria.
     """
     __tablename__ = "categorias"
 

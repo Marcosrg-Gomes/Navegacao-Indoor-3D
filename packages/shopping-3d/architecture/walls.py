@@ -1,11 +1,13 @@
 """
 architecture/walls.py — Criação das paredes do shopping (Dois Pavimentos)
 
-Gera:
-  - 4 paredes externas (Norte/Sul/Leste/Oeste) com abertura para a entrada
-  - Paredes internas divisórias entre lojas do térreo (Z: 0 a 4.2m)
-  - Paredes internas divisórias entre lojas do mezanino (Z: 4.7m a 9.2m)
-  - Parede de fundo de cada pavimento
+Papel no pipeline 3D:
+  - Gera o envelope externo completo do edifício (30 m × 60 m × 9,2 m), com
+    abertura frontal na parede Sul para a entrada principal. As paredes externas
+    recebem marcação de `cutaway` na exportação GLB para permitir visão em corte.
+  - Gera as paredes divisórias entre lojas adjacentes e as paredes de fundo
+    individuais para cada uma das 22 lojas do Térreo (Z = 0..4,2 m) e do
+    Mezanino (Z = 4,7..9,2 m), respeitando larguras e profundidades do catálogo.
 
 Convenção de orientação:
   Sul  = frente (entrada), Y = -half_length  (menor Y)
@@ -30,6 +32,12 @@ def create_external_walls(collection: bpy.types.Collection) -> list:
     """
     Cria as 4 paredes externas do shopping com altura total (9.2m).
     A parede sul (frente) tem abertura para a entrada principal.
+
+    Args:
+        collection: Collection `PAREDES_EXTERNAS`.
+
+    Returns:
+        Lista com as paredes Norte, Sul (dividida em 3 partes pela abertura), Oeste e Leste.
     """
     s = CONFIG["shopping"]
     ent = CONFIG["entrance"]
@@ -114,6 +122,15 @@ def create_external_walls(collection: bpy.types.Collection) -> list:
 def create_store_dividers(collection: bpy.types.Collection) -> list:
     """
     Cria paredes divisórias entre lojas do térreo e mezanino respeitando larguras individuais.
+
+    A profundidade de cada divisória acompanha o maior valor entre as duas lojas
+    vizinhas (`max(depth1, depth2)`), evitando frestas entre lojas de portes distintos.
+
+    Args:
+        collection: Collection `PAREDES_INTERNAS`.
+
+    Returns:
+        Lista com todas as divisórias de ambos os pavimentos.
     """
     s = CONFIG["shopping"]
     st = CONFIG["stores"]
@@ -188,7 +205,18 @@ def create_store_dividers(collection: bpy.types.Collection) -> list:
 
 
 def create_store_back_walls(collection: bpy.types.Collection) -> list:
-    """Fecha cada loja na profundidade e largura definidas pelo layout comum."""
+    """
+    Fecha cada loja na profundidade e largura definidas pelo layout comum.
+
+    Posiciona a parede de fundo imediatamente além de `pos["outer_x"]` para
+    preservar a profundidade interna útil de cada loja no catálogo.
+
+    Args:
+        collection: Collection `PAREDES_INTERNAS`.
+
+    Returns:
+        Lista com as 22 paredes de fundo (`ARQ_PAREDE_FUNDO_<código>`).
+    """
     s = CONFIG["shopping"]
     mz = CONFIG["mezzanine"]
     thickness = CONFIG["stores"]["wall_thickness"]
@@ -222,6 +250,16 @@ def create_store_back_walls(collection: bpy.types.Collection) -> list:
 def build_walls(collections: dict) -> dict:
     """
     Cria todas as paredes do shopping em ambos os pavimentos.
+
+    Args:
+        collections: Registro de collections contendo `"PAREDES_EXTERNAS"` e
+            `"PAREDES_INTERNAS"`.
+
+    Returns:
+        Dicionário com chaves `"external"`, `"dividers"` e `"back_walls"`.
+
+    Raises:
+        ValueError: Se as collections obrigatórias não existirem.
     """
     log_section("Criando Paredes")
 

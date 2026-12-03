@@ -1,3 +1,9 @@
+"""Rotas HTTP públicas consumidas pelo aplicativo do visitante.
+
+Este módulo só expõe dados de navegação ativos e delega regras de domínio aos
+serviços. Assim, os clientes não alteram grafo, lojas ou cena e o cálculo de
+rota permanece centralizado no servidor.
+"""
 from typing import List, Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, joinedload
@@ -37,6 +43,7 @@ route_distances_rate_limiter = SlidingWindowRateLimiter(
 
 
 def enforce_rate_limit(request: Request, limiter: SlidingWindowRateLimiter):
+    """Aplica limite por IP e devolve 429 com tempo de nova tentativa quando excedido."""
     client_key = request.client.host if request.client else "unknown"
     allowed, retry_after = limiter.check(client_key)
     if not allowed:
@@ -48,6 +55,7 @@ def enforce_rate_limit(request: Request, limiter: SlidingWindowRateLimiter):
 
 
 class DiagnosticEvent(BaseModel):
+    """Evento técnico permitido ao visitante; restringe valores para evitar dados arbitrários."""
     model_config = ConfigDict(extra="forbid")
     tipo: Literal["rota", "qr", "mapa_2d", "mapa_3d"]
     codigo: Literal["rede", "timeout", "resposta_invalida", "indisponivel", "sem_rota"]
@@ -55,6 +63,7 @@ class DiagnosticEvent(BaseModel):
 
 @router.post("/diagnostics/events", status_code=204)
 def registrar_diagnostico(request: Request, event: DiagnosticEvent, db: Session = Depends(get_db)):
+    """Registra uma falha agregada sem guardar dados pessoais do visitante."""
     client_key = request.client.host if request.client else "unknown"
     if not diagnostics_rate_limiter.allow(client_key):
         raise HTTPException(status_code=429, detail="Limite de diagnósticos excedido")
@@ -63,6 +72,7 @@ def registrar_diagnostico(request: Request, event: DiagnosticEvent, db: Session 
 
 @router.get("/shoppings/{shopping_id}/navigation-state")
 def estado_navegacao(shopping_id: int, db: Session = Depends(get_db)):
+    """Devolve a revisão que permite ao app detectar rota ou cena desatualizada."""
     return navigation_state(db, shopping_id)
 
 from app.schemas.scene import SceneResponse
@@ -71,9 +81,11 @@ from app.services.scenes import resolve_scene
 
 @router.get("/shoppings/{shopping_id}/scene", response_model=SceneResponse)
 def obter_cena(shopping_id: int, db: Session = Depends(get_db)):
+    """Resolve o catálogo de cena publicado e já validado para o shopping solicitado."""
     return resolve_scene(db, shopping_id)
 
 class GraphResponse(BaseModel):
+    """Contrato do grafo de um piso, incluindo conexões utilizáveis entre andares."""
     piso_id: int
     piso_nome: str
     nos: List[NoResponse]
@@ -82,6 +94,7 @@ class GraphResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class QRCodeResolveResponse(BaseModel):
+    """Mantém juntos o QR resolvido e o nó que passa a definir a origem."""
     qr_code: QRCodeResponse
     no: NoResponse
     model_config = ConfigDict(from_attributes=True)

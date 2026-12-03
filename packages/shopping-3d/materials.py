@@ -1,9 +1,13 @@
 """
 materials.py — Criação e gerenciamento de materiais reutilizáveis e procedurais
 
-Todos os materiais usam nós do Blender (Principled BSDF, Brick Texture, Wave Texture, Noise).
-Gera pisos com paginação/rejunte realistas, madeiras com veios orgânicos e imperfeições
-de reflexo, 100% procedurais sem dependência de imagens externas.
+Papel no pipeline 3D:
+  - Todos os materiais usam nós do Blender (Principled BSDF, Brick Texture,
+    Wave Texture, Noise) e são compatíveis com EEVEE/Cycles e exportação glTF/GLB.
+  - Gera pisos com paginação/rejunte realistas, madeiras com veios orgânicos e
+    imperfeições de reflexo, 100% procedurais sem dependência de imagens externas.
+  - Centraliza os nomes canônicos em `MatNames` para garantir consistência entre
+    arquitetura, lojas, mobiliário, áreas especiais e iluminação.
 """
 
 import bpy
@@ -16,7 +20,15 @@ from utils.logging import log_material_created, log_section, log_section_end
 # =============================================================================
 
 def _get_principled_bsdf(material: bpy.types.Material) -> Optional[bpy.types.Node]:
-    """Retorna o nó Principled BSDF de um material, se existir."""
+    """
+    Retorna o nó Principled BSDF de um material, se existir.
+
+    Args:
+        material: Material Blender a inspecionar.
+
+    Returns:
+        O nó `ShaderNodeBsdfPrincipled` ou `None` se o material não usar nós.
+    """
     if not material.node_tree:
         return None
     for node in material.node_tree.nodes:
@@ -26,7 +38,15 @@ def _get_principled_bsdf(material: bpy.types.Material) -> Optional[bpy.types.Nod
 
 
 def _setup_material_base(material: bpy.types.Material) -> Tuple[bpy.types.NodeTree, bpy.types.Node, bpy.types.Node]:
-    """Limpa e inicializa os nós básicos: Principled BSDF e Material Output."""
+    """
+    Limpa e inicializa os nós básicos: Principled BSDF e Material Output.
+
+    Args:
+        material: Material Blender cuja árvore de nós será reinicializada.
+
+    Returns:
+        Tupla `(node_tree, principled_bsdf, material_output)`.
+    """
     material.use_nodes = True
     nt = material.node_tree
     nt.nodes.clear()
@@ -42,7 +62,21 @@ def _setup_material_base(material: bpy.types.Material) -> Tuple[bpy.types.NodeTr
 
 
 def _set_bsdf_input(bsdf: bpy.types.Node, candidate_names: Tuple[str, ...], value):
-    """Define valor em um socket do Principled BSDF com compatibilidade de versões."""
+    """
+    Define valor em um socket do Principled BSDF com compatibilidade de versões.
+
+    O Blender 4.x renomeou sockets como `Specular` -> `Specular IOR Level` e
+    `Transmission` -> `Transmission Weight`; testar a lista de candidatos evita
+    quebras entre Blender 3.6 LTS e 4.x/5.x.
+
+    Args:
+        bsdf: Nó Principled BSDF alvo.
+        candidate_names: Nomes possíveis do socket em ordem de preferência.
+        value: Valor numérico ou tupla RGBA a atribuir.
+
+    Returns:
+        `True` se algum socket candidato foi encontrado e atualizado.
+    """
     for name in candidate_names:
         if name in bsdf.inputs:
             bsdf.inputs[name].default_value = value
@@ -181,7 +215,28 @@ def create_principled_material(
     emission_strength: float = 1.0,
     alpha: float = 1.0,
 ) -> bpy.types.Material:
-    """Cria material Principled BSDF genérico."""
+    """
+    Cria material Principled BSDF genérico a partir de parâmetros PBR.
+
+    Configura transparência (`blend_method = 'BLEND'` e refração de tela)
+    automaticamente quando `transmission > 0.01` ou `alpha < 0.99`, atendendo
+    vitrines, guarda-corpos e o elevador panorâmico.
+
+    Args:
+        name: Nome único do material em `bpy.data.materials`.
+        color: Cor base RGBA linear (0.0 a 1.0).
+        roughness: Rugosidade superficial.
+        metallic: Fator metálico (0.0 dielétrico, 1.0 metal).
+        specular: Intensidade especular.
+        transmission: Fator de transmissão para vidros.
+        ior: Índice de refração (1.52 típico para vidro arquitetônico).
+        emission: Cor RGB de emissão opcional para LEDs e letreiros.
+        emission_strength: Multiplicador de emissão (preservado na assinatura).
+        alpha: Opacidade alfa.
+
+    Returns:
+        Material Blender configurado.
+    """
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     nt, bsdf, output = _setup_material_base(mat)
 
@@ -228,7 +283,18 @@ def create_principled_material(
 # =============================================================================
 
 def create_all_materials(config: dict) -> dict:
-    """Cria todos os materiais da cena com shaders procedurais de alta qualidade."""
+    """
+    Cria todos os materiais da cena com shaders procedurais de alta qualidade.
+
+    Inicializa primeiro os pisos paginados e madeiras com veios procedurais e,
+    em seguida, gera os demais materiais declarados em `config["materials"]`.
+
+    Args:
+        config: Dicionário global `CONFIG` contendo a chave `"materials"`.
+
+    Returns:
+        Dicionário `{nome_do_material: bpy.types.Material}`.
+    """
     log_section("Criando materiais e shaders procedurais")
 
     registry = {}
@@ -311,6 +377,8 @@ def create_all_materials(config: dict) -> dict:
 
 
 class MatNames:
+    """Constantes com os nomes oficiais de todos os materiais do Mini Shopping."""
+
     FAIXA_ORIENTACAO = "MAT_Faixa_Orientacao"
     ESPELHO        = "MAT_Espelho"
     PISO_SHOPPING   = "MAT_Piso_Shopping"

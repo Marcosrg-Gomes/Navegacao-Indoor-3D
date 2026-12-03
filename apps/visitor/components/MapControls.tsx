@@ -1,3 +1,12 @@
+/**
+ * @file MapControls.tsx
+ * @description Controles flutuantes compartilhados entre o mapa 2D (`Map2D`) e a cena 3D (`SceneMap`) em modo compacto (Web e Native).
+ *
+ * Mantém paridade visual e funcional entre as duas vistas:
+ * - Botão "Piso inteiro" no canto inferior esquerdo.
+ * - Pilha de zoom (`+` / `-`) e botão "Minha posição" no canto inferior direito.
+ * - Pílula "Acompanhar rota" exibida quando o usuário explorou o mapa manualmente.
+ */
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { colors } from "@/constants/colors";
@@ -6,6 +15,8 @@ import { WayfindingIcon } from "./WayfindingIcon";
 /**
  * Controles flutuantes do mapa compacto, iguais no 2D e no 3D:
  * "Piso inteiro" à esquerda; zoom agrupado e "Minha posição" à direita.
+ *
+ * @param props Callbacks de visão geral, zoom +/- e centralização na posição do visitante.
  */
 export function MapControls({ onOverview, onZoomIn, onZoomOut, onLocate, locateHint = "Volta a acompanhar sua posição no percurso" }: {
   onOverview: () => void; onZoomIn: () => void; onZoomOut: () => void; onLocate: () => void; locateHint?: string;

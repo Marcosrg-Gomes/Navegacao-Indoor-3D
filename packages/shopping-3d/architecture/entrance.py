@@ -1,10 +1,12 @@
 """
 architecture/entrance.py — Criação da entrada principal do shopping
 
-Gera:
-  - Hall de entrada (piso e estrutura)
-  - Marquise externa
-  - Colunas decorativas da entrada
+Papel no pipeline 3D e navegação:
+  - Constrói os elementos arquitetônicos da fachada Sul (Y = -30,0 m):
+    marquise metálica externa, duas colunas cilíndricas flanqueando o vão e
+    o piso interno do hall de entrada (profundidade de 3,0 m).
+  - Os objetos usam prefixo `ARQ_ENTRADA_`, vinculado ao POI `ENTRADA_PRINCIPAL`
+    do catálogo de navegação.
 """
 
 import bpy
@@ -51,6 +53,12 @@ def create_entrance_columns(collection: bpy.types.Collection) -> list:
     """
     Cria 2 colunas decorativas flanqueando a entrada.
 
+    Posicionadas em `X = ±(entrance.width / 2 + 0.4)` (em ±3,4 m) sobre a linha
+    da fachada Sul (`Y = -half_length`), com raio 0,20 m e altura 3,5 m.
+
+    Args:
+        collection: Collection `ENTRADA` onde as colunas serão vinculadas.
+
     Returns:
         Lista com os 2 objetos de coluna.
     """
@@ -84,8 +92,13 @@ def create_entrance_floor(collection: bpy.types.Collection) -> bpy.types.Object:
     """
     Cria o piso do hall de entrada (dentro do shopping, na área da abertura).
 
+    Cobre 6,0 m × 3,0 m imediatamente após a parede frontal Sul (`Z = 0,001 m`).
+
+    Args:
+        collection: Collection `ENTRADA` onde o piso será vinculado.
+
     Returns:
-        Objeto do piso da entrada.
+        Objeto do piso da entrada (`ARQ_ENTRADA_Piso`).
     """
     ent = CONFIG["entrance"]
     s = CONFIG["shopping"]
@@ -109,7 +122,18 @@ def create_entrance_floor(collection: bpy.types.Collection) -> bpy.types.Object:
 
 
 def build_entrance(collections: dict) -> dict:
-    """Ponto de entrada principal do módulo."""
+    """
+    Ponto de entrada principal do módulo.
+
+    Args:
+        collections: Registro de collections contendo `"ENTRADA"`.
+
+    Returns:
+        Dicionário com `"canopy"`, `"columns"` e `"floor"`.
+
+    Raises:
+        ValueError: Se a collection `'ENTRADA'` não existir.
+    """
     log_section("Criando Entrada Principal")
 
     col_entrada = collections.get("ENTRADA")

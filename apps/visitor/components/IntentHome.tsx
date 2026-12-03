@@ -1,3 +1,13 @@
+/**
+ * @file IntentHome.tsx
+ * @description Tela inicial orientada à intenção do visitante (Web e Native).
+ *
+ * Guia o usuário em fluxo progressivo de wayfinding:
+ * 1. Busca imediata de lojas/serviços (`SearchBar`).
+ * 2. Confirmação da posição atual via leitor de QR Code (`/scan`) ou seleção manual.
+ * 3. Atalhos por intenção (Banheiros, Alimentação, Elevadores, Lojas) e serviços próximos
+ *    ordenados pela distância calculada a partir da origem confirmada.
+ */
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { useRouter } from "expo-router";
@@ -9,6 +19,7 @@ import { directoryStyles as d, ink, rule } from "./directoryDesign";
 import { colors } from "@/constants/colors";
 import { DsButton } from "@/components/DesignSystem";
 
+/** Atalhos rápidos exibidos na grade principal com identidade visual por categoria. */
 const quickPlaces = [
   { label: "Banheiros", sign: "WC", shortcut: "wc", tone: colors.primarySoft },
   { label: "Alimentação", sign: "☕", shortcut: "food", tone: colors.accentSoft },
@@ -16,9 +27,22 @@ const quickPlaces = [
   { label: "Lojas", sign: "▦", shortcut: "shops", tone: colors.routeSoft },
 ] as const;
 
+/**
+ * Painel inicial focado em intenção de busca e definição rápida do ponto de partida.
+ *
+ * @param props Propriedades do componente.
+ * @param props.directory Estado consolidado do diretório (`useDirectory`) com locais e distâncias.
+ * @param props.onOrigin Abre o seletor manual de ponto de partida.
+ * @param props.onSaved Abre a lista de locais salvos/favoritos.
+ * @param props.onMap Navega para o mapa completo (2D/3D).
+ * @param props.onPoi Seleciona um POI como destino a partir da busca ou da lista de proximidade.
+ * @param props.onHelp Abre o modal de ajuda e orientações de uso.
+ */
 export function IntentHome({ directory, onOrigin, onSaved, onMap, onPoi, onHelp }: { directory: ReturnType<typeof useDirectory>; onOrigin: () => void; onSaved: () => void; onMap: () => void; onPoi: (poi: Loja) => void; onHelp: () => void }) {
   const nav = useNavigation(), router = useRouter();
+  // Filtra locais com distância conhecida a partir da origem atual e ordena do mais próximo ao mais distante.
   const near = directory.places.filter((place) => place.node.id !== nav.originNode?.id && directory.distances?.[place.node.id] !== undefined).sort((a, b) => directory.distances![a.node.id] - directory.distances![b.node.id]);
+  // Destaca um representante mais próximo de cada serviço essencial (banheiro, elevador e alimentação).
   const services = ["banheiro", "elevador", "food"].flatMap((type) => { const found = near.find((place) => type === "food" ? /alimenta|gastronom|cafe/i.test(place.category) : place.node.tipo === type); return found ? [found] : []; });
   return <View style={styles.screen}>
     <View style={styles.intro}>

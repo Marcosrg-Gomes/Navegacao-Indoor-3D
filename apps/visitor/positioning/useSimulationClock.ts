@@ -1,3 +1,14 @@
+/**
+ * Hook React que conecta o `SimulationClock` ao ciclo de vida do componente e
+ * às preferências do sistema operacional/navegador.
+ *
+ * Trata automaticamente:
+ * - Preferência de movimento reduzido (`prefers-reduced-motion` na web ou
+ *   `AccessibilityInfo.isReduceMotionEnabled` no nativo), elevando o intervalo
+ *   mínimo entre ticks de `33 ms` para `1000 ms`.
+ * - Pausas automáticas quando o app vai para segundo plano (`AppState !== "active"`)
+ *   ou quando a flag `active` está desligada.
+ */
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
 import { AccessibilityInfo, AppState, Platform } from "react-native";
 import { SimulationClock } from "./providers/Simulation";
@@ -5,6 +16,10 @@ import type { PositionEvent } from "./session";
 import type { PositionSession } from "./types";
 import type { SimulationSpeed } from "./simulation";
 
+/**
+ * Gerencia o relógio da simulação e devolve comandos estáveis (`pause`, `stop`, `setSpeed`)
+ * que contabilizam o último quadro antes de despachar eventos ao reducer da sessão.
+ */
 export function useSimulationClock(session: PositionSession, dispatch: Dispatch<PositionEvent>, active: boolean) {
   const clock = useRef<SimulationClock | null>(null);
   if (!clock.current) clock.current = new SimulationClock();
@@ -24,17 +39,20 @@ export function useSimulationClock(session: PositionSession, dispatch: Dispatch<
     return () => { mounted = false; subscription.remove(); };
   }, []);
 
+  /** Descarrega a fração do quadro atual, para o relógio e pausa a sessão. */
   const pause = useCallback(() => {
     clock.current!.flush();
     clock.current!.stop();
     dispatch({ type: "pause" });
   }, [dispatch]);
 
+  /** Interrompe o relógio imediatamente e encerra a simulação mantendo a origem confirmada. */
   const stop = useCallback(() => {
     clock.current!.stop();
     dispatch({ type: "stop" });
   }, [dispatch]);
 
+  /** Atualiza a velocidade após computar o deslocamento pendente na velocidade anterior. */
   const setSpeed = useCallback((speed: SimulationSpeed) => {
     clock.current!.flush();
     dispatch({ type: "speed", speed });

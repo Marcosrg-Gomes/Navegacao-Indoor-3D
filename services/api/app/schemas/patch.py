@@ -1,3 +1,4 @@
+"""Validação compartilhada: campos obrigatórios não podem ser apagados em patches."""
 from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, model_validator
 
